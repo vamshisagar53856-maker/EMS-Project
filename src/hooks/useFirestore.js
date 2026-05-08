@@ -1,0 +1,1081 @@
+// src/hooks/useFirestore.js
+// ============================================================
+// FIX SUMMARY:
+//   1. useEffect dependency arrays are stable — no inline arrays
+//      (which create new references every render and cause
+//       infinite re-subscription loops).
+//   2. All hooks call useState / useEffect UNCONDITIONALLY at
+//      the top. Guards (if !userId) are inside useEffect bodies,
+//      not before the hook calls.
+//   3. Every useEffect cleanup properly returns the unsubscribe
+//      function from onSnapshot.
+//   4. getTodayStr() is called inside useEffect (not at hook
+//      top level) so it doesn't become a stale closure dep.
+// ============================================================
+
+import { useState, useEffect, useRef } from "react";
+import {
+  collection,
+  doc,
+  query,
+  where,
+  orderBy,
+  limit,
+  onSnapshot,
+  getDocs,
+  getDoc,
+  addDoc,
+  updateDoc,
+  setDoc,
+  serverTimestamp,
+  Timestamp,
+  increment,
+  arrayUnion,
+} from "firebase/firestore";
+import { db } from "../firebase/config.js";
+
+// ────────────────────────────────────────────────────────────
+// GENERIC HOOKS
+// ────────────────────────────────────────────────────────────
+
+/**
+ * Real-time listener for an entire collection with optional
+ * Firestore query constraints.
+ * NOTE: Pass constraints as a stable reference (e.g. useMemo)
+ * if used inside a component, or pass them here as primitives.
+ */
+export function useCollection(collectionName, constraints = []) {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  // Serialise constraints so we can use them as a stable dep
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const constraintKey = JSON.stringify(constraints.map((c) => c.toString()));
+
+  useEffect(() => {
+    setLoading(true);
+    const q = query(collection(db, collectionName), ...constraints);
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setLoading(false);
+        setError(null);
+      },
+      (err) => {
+        console.error(
+          `[useCollection] ${collectionName}:`,
+          err.code,
+          err.message,
+        );
+        setError(err.message);
+        setLoading(false);
+      },
+    );
+    return unsub;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collectionName, constraintKey]);
+
+  return { data, loading, error };
+}
+
+/**
+ * Real-time listener for a single Firestore document.
+ */
+export function useDocument(collectionName, docId) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    // Guard inside useEffect — hook itself is always called
+    if (!docId) {
+      setData(null);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    const unsub = onSnapshot(
+      doc(db, collectionName, docId),
+      (snap) => {
+        setData(snap.exists() ? { id: snap.id, ...snap.data() } : null);
+        setLoading(false);
+        setError(null);
+      },
+      (err) => {
+        console.error(`[useDocument] ${collectionName}/${docId}:`, err.code);
+        setError(err.message);
+        setLoading(false);
+      },
+    );
+    return unsub;
+  }, [collectionName, docId]);
+
+  return { data, loading, error };
+}
+
+// ────────────────────────────────────────────────────────────
+// ATTENDANCE HOOKS
+// ────────────────────────────────────────────────────────────
+
+/** Today's attendance record for a specific user. */
+export function useTodayAttendance(userId) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    // Guard is INSIDE useEffect — this is the correct pattern
+    if (!userId) {
+      setData(null);
+      setLoading(false);
+      return;
+    }
+
+    const today = getTodayStr();
+    setLoading(true);
+
+    const q = query(
+      collection(db, "attendance"),
+      where("userId", "==", userId),
+      where("date", "==", today),
+    );
+
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setData(
+          snap.empty ? null : { id: snap.docs[0].id, ...snap.docs[0].data() },
+        );
+        setLoading(false);
+        setError(null);
+      },
+      (err) => {
+        console.error("[useTodayAttendance]", err.code);
+        setError(err.message);
+        setLoading(false);
+      },
+    );
+
+    return unsub;
+  }, [userId]); // Only re-subscribe if userId changes
+
+  return { data, loading, error };
+}
+
+/** Monthly attendance for a specific user. */
+export function useMonthlyAttendance(userId, year, month) {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!userId) {
+      setData([]);
+      setLoading(false);
+      return;
+    }
+
+    const mm = String(month).padStart(2, "0");
+    const from = `${year}-${mm}-01`;
+    const to = `${year}-${mm}-31`;
+
+    setLoading(true);
+
+    const q = query(
+      collection(db, "attendance"),
+      where("userId", "==", userId),
+      where("date", ">=", from),
+      where("date", "<=", to),
+      orderBy("date", "asc"),
+    );
+
+    const unsub = onSnapshot(q, (snap) => {
+      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setLoading(false);
+    });
+
+    return unsub;
+  }, [userId, year, month]);
+
+  return { data, loading };
+}
+
+/** Today's attendance for ALL employees (admin/lead view). */
+export function useAllTodayAttendance() {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const today = getTodayStr();
+
+    const q = query(collection(db, "attendance"), where("date", "==", today));
+
+    const unsub = onSnapshot(q, (snap) => {
+      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setLoading(false);
+    });
+
+    return unsub;
+  }, []); // No deps — "today" is computed fresh inside the effect
+
+  return { data, loading };
+}
+
+/**
+ * useIsEmployeeOnLeave — real-time boolean for whether an employee has
+ * approved leave covering today.
+ */
+export function useIsEmployeeOnLeave(userId) {
+  const [data, setData] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!userId) {
+      setData(false);
+      setLoading(false);
+      return;
+    }
+
+    const today = getTodayStr();
+    const q = query(
+      collection(db, "leaveRequests"),
+      where("userId", "==", userId),
+      where("status", "==", "approved"),
+      where("fromDate", "<=", today),
+      orderBy("fromDate", "asc"),
+    );
+
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const hasLeave = snap.docs.some((doc) => {
+          const leave = doc.data();
+          return leave.toDate >= today;
+        });
+        setData(hasLeave);
+        setLoading(false);
+      },
+      (err) => {
+        console.error("[useIsEmployeeOnLeave]", err.code, err.message);
+        setLoading(false);
+      },
+    );
+
+    return unsub;
+  }, [userId]);
+
+  return { data, loading };
+}
+
+/**
+ * useTodayHoliday — real-time holiday status for today's date.
+ */
+export function useTodayHoliday() {
+  const [data, setData] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const today = getTodayStr();
+    const q = query(collection(db, "holidays"), where("date", "==", today));
+
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setData(!snap.empty);
+        setLoading(false);
+      },
+      (err) => {
+        console.error("[useTodayHoliday]", err.code, err.message);
+        setLoading(false);
+      },
+    );
+
+    return unsub;
+  }, []);
+
+  return { data, loading };
+}
+
+/**
+ * useAttendanceByDate — real-time attendance records for ANY single date.
+ * @param {string} dateStr  "YYYY-MM-DD" or "" to skip the query.
+ */
+export function useAttendanceByDate(dateStr) {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!dateStr) {
+      setData([]);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+
+    const q = query(
+      collection(db, "attendance"),
+      where("date", "==", dateStr),
+      orderBy("checkIn", "asc"),
+    );
+
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setLoading(false);
+      },
+      (err) => {
+        console.error("[useAttendanceByDate]", err.code);
+        setLoading(false);
+      },
+    );
+
+    return unsub;
+  }, [dateStr]);
+
+  return { data, loading };
+}
+
+/**
+ * useAllMonthlyAttendance — real-time attendance for ALL employees for a full month.
+ * @param {number} year   e.g. 2025
+ * @param {number} month  1-12
+ */
+export function useAllMonthlyAttendance(year, month) {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!year || !month) {
+      setData([]);
+      setLoading(false);
+      return;
+    }
+
+    const mm = String(month).padStart(2, "0");
+    const from = `${year}-${mm}-01`;
+    const to = `${year}-${mm}-31`; // Firestore string compare handles month boundaries
+
+    setLoading(true);
+
+    const q = query(
+      collection(db, "attendance"),
+      where("date", ">=", from),
+      where("date", "<=", to),
+      orderBy("date", "asc"),
+    );
+
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setLoading(false);
+      },
+      (err) => {
+        console.error("[useAllMonthlyAttendance]", err.code);
+        setLoading(false);
+      },
+    );
+
+    return unsub;
+  }, [year, month]);
+
+  return { data, loading };
+}
+
+// ── Attendance write helpers ───────────────────────────────
+
+// src/hooks/useFirestore.js
+// ── Only the checkIn function changes — replace it with this ──────────────
+
+export async function checkIn(
+  userProfile,
+  mode = "office",
+  shiftStartTime = "09:00",
+) {
+  const today = getTodayStr();
+  const now = Timestamp.now();
+
+  // Prevent double check-in
+  const existing = await getDocs(
+    query(
+      collection(db, "attendance"),
+      where("userId", "==", userProfile.uid),
+      where("date", "==", today),
+    ),
+  );
+  if (!existing.empty) {
+    throw new Error("You have already checked in today.");
+  }
+
+  // Late detection — based on the employee's assigned shift start time
+  // Falls back to "09:00" if no shift is assigned
+  const checkInDate = now.toDate();
+  const [shiftHour, shiftMin] = shiftStartTime.split(":").map(Number);
+  const threshold = new Date(checkInDate);
+  threshold.setHours(shiftHour, shiftMin, 0, 0);
+
+  const isLate = checkInDate > threshold;
+  const lateByMins = isLate ? Math.floor((checkInDate - threshold) / 60000) : 0;
+
+  await addDoc(collection(db, "attendance"), {
+    userId: userProfile.uid,
+    employeeId: userProfile.employeeId || "",
+    displayName: userProfile.displayName || "",
+    department: userProfile.department || "",
+    teamId: userProfile.teamId || null,
+    date: today,
+    checkIn: now,
+    checkOut: null,
+    hoursWorked: 0,
+    status: "present",
+    mode,
+    isLate,
+    lateByMinutes: lateByMins,
+    shiftStartTime, // stored for audit / admin display
+    breaks: [],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function checkOut(attendanceId, checkInTimestamp) {
+  const now = Timestamp.now();
+  const msWorked = now.toDate() - checkInTimestamp.toDate();
+  const hoursWorked = Math.round((msWorked / 3_600_000) * 100) / 100;
+
+  await updateDoc(doc(db, "attendance", attendanceId), {
+    checkOut: now,
+    hoursWorked,
+    status: "checked-out",
+    updatedAt: serverTimestamp(),
+  });
+}
+
+/**
+ * startBreak — Start a break session (tea1, tea2, or lunch).
+ * @param {string} attendanceId  - Attendance document ID
+ * @param {string} breakType     - "tea1" | "tea2" | "lunch"
+ */
+export async function startBreak(attendanceId, breakType) {
+  const now = Timestamp.now();
+  const breakRecord = {
+    breakType,
+    startTime: now,
+    endTime: null,
+    duration: 0,
+  };
+
+  await updateDoc(doc(db, "attendance", attendanceId), {
+    breaks: arrayUnion(breakRecord),
+    status: "on-break",
+    updatedAt: serverTimestamp(),
+  });
+}
+
+/**
+ * endBreak — End the current break.
+ * @param {string} attendanceId  - Attendance document ID
+ */
+export async function endBreak(attendanceId) {
+  const attDoc = await getDoc(doc(db, "attendance", attendanceId));
+  if (!attDoc.exists()) throw new Error("Attendance record not found");
+
+  const docData = attDoc.data();
+  const breaks = docData.breaks || [];
+  const activeBreakIdx = breaks.findIndex((b) => !b.endTime);
+
+  if (activeBreakIdx === -1) throw new Error("No active break found");
+
+  const activeBreak = breaks[activeBreakIdx];
+  const now = Timestamp.now();
+  const msDuration = now.toDate() - activeBreak.startTime.toDate();
+  const durationMins = Math.round(msDuration / 60000);
+
+  // Update the active break with end time
+  const updatedBreaks = [...breaks];
+  updatedBreaks[activeBreakIdx] = {
+    ...activeBreak,
+    endTime: now,
+    duration: durationMins,
+  };
+
+  await updateDoc(doc(db, "attendance", attendanceId), {
+    breaks: updatedBreaks,
+    status: "present",
+    updatedAt: serverTimestamp(),
+  });
+}
+
+/**
+ * isEmployeeOnLeave — Check if employee has approved leave today.
+ * @param {string} userId  - Employee UID
+ * @param {string} todayStr - "YYYY-MM-DD"
+ * @returns {boolean}
+ */
+export async function isEmployeeOnLeave(userId, todayStr) {
+  const leaves = await getDocs(
+    query(
+      collection(db, "leaveRequests"),
+      where("userId", "==", userId),
+      where("status", "==", "approved"),
+    ),
+  );
+
+  return leaves.docs.some(
+    (l) => l.data().fromDate <= todayStr && l.data().toDate >= todayStr,
+  );
+}
+
+/**
+ * isTodayHoliday — Check if today is a declared holiday.
+ * @param {string} todayStr  - "YYYY-MM-DD"
+ * @returns {boolean}
+ */
+export async function isTodayHoliday(todayStr) {
+  const holidays = await getDocs(
+    query(collection(db, "holidays"), where("date", "==", todayStr)),
+  );
+
+  return !holidays.empty;
+}
+
+// ────────────────────────────────────────────────────────────
+// TASK HOOKS
+// ────────────────────────────────────────────────────────────
+
+/** Tasks assigned TO a specific employee. */
+export function useMyTasks(userId) {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!userId) {
+      setData([]);
+      setLoading(false);
+      return;
+    }
+
+    const q = query(
+      collection(db, "tasks"),
+      where("assignedTo", "==", userId),
+      orderBy("createdAt", "desc"),
+    );
+
+    const unsub = onSnapshot(q, (snap) => {
+      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setLoading(false);
+    });
+
+    return unsub;
+  }, [userId]);
+
+  return { data, loading };
+}
+
+/** All tasks where teamId matches a lead's UID. */
+export function useTeamTasks(leadId) {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!leadId) {
+      setData([]);
+      setLoading(false);
+      return;
+    }
+
+    const q = query(
+      collection(db, "tasks"),
+      where("teamId", "==", leadId),
+      orderBy("createdAt", "desc"),
+    );
+
+    const unsub = onSnapshot(q, (snap) => {
+      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setLoading(false);
+    });
+
+    return unsub;
+  }, [leadId]);
+
+  return { data, loading };
+}
+
+/** All tasks in the org (admin view). */
+export function useAllTasks() {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const q = query(collection(db, "tasks"), orderBy("createdAt", "desc"));
+
+    const unsub = onSnapshot(q, (snap) => {
+      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setLoading(false);
+    });
+
+    return unsub;
+  }, []);
+
+  return { data, loading };
+}
+
+// ── Task write helpers ─────────────────────────────────────
+
+export async function createTask({
+  title,
+  description,
+  assignedTo,
+  assignedToName,
+  assignedBy,
+  assignedByName,
+  teamId,
+  department,
+  priority,
+  deadline,
+}) {
+  await addDoc(collection(db, "tasks"), {
+    title,
+    description: description || "",
+    assignedTo,
+    assignedToName,
+    assignedBy,
+    assignedByName,
+    teamId,
+    department,
+    priority: priority || "medium",
+    status: "pending",
+    deadline: Timestamp.fromDate(new Date(deadline)),
+    completedAt: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function updateTaskStatus(taskId, status) {
+  const updates = { status, updatedAt: serverTimestamp() };
+  if (status === "done") updates.completedAt = serverTimestamp();
+  await updateDoc(doc(db, "tasks", taskId), updates);
+}
+
+// ────────────────────────────────────────────────────────────
+// MEETING HOOKS
+// ────────────────────────────────────────────────────────────
+
+export function useUpcomingMeetings() {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const today = getTodayStr();
+
+    const q = query(
+      collection(db, "meetings"),
+      where("date", ">=", today),
+      where("status", "==", "upcoming"),
+      orderBy("date", "asc"),
+      orderBy("time", "asc"),
+      limit(30),
+    );
+
+    const unsub = onSnapshot(q, (snap) => {
+      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setLoading(false);
+    });
+
+    return unsub;
+  }, []);
+
+  return { data, loading };
+}
+// ─────────────────────────────────────────────────────────────
+// ADD THIS HOOK to src/hooks/useFirestore.js
+// Paste it right after the existing useUpcomingMeetings hook.
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * useAllMeetings — fetches ALL meetings (upcoming + past).
+ * Used by admin/lead scheduling pages to show full history
+ * and correctly mark expired meetings.
+ */
+export function useAllMeetings() {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const q = query(
+      collection(db, "meetings"),
+      orderBy("date", "desc"),
+      limit(200),
+    );
+
+    const unsub = onSnapshot(q, (snap) => {
+      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setLoading(false);
+    });
+
+    return unsub;
+  }, []);
+
+  return { data, loading };
+}
+
+export async function scheduleMeeting({
+  title,
+  agenda,
+  scheduledBy,
+  scheduledByName,
+  date,
+  time,
+  meetLink,
+  audience,
+}) {
+  await addDoc(collection(db, "meetings"), {
+    title,
+    agenda: agenda || "",
+    scheduledBy,
+    scheduledByName,
+    date,
+    time,
+    meetLink: meetLink || "",
+    audience: audience || "all",
+    status: "upcoming",
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+// ────────────────────────────────────────────────────────────
+// ANNOUNCEMENT HOOKS
+// ────────────────────────────────────────────────────────────
+
+/**
+ * Real-time announcements.
+ * audienceFilter: if provided, returns docs where audience is
+ * that value OR "all". Pass null for admin (see all).
+ */
+export function useAnnouncements(audienceFilter) {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let q;
+
+    if (audienceFilter && audienceFilter !== "all") {
+      // Employees / leads see their audience + "all"
+      q = query(
+        collection(db, "announcements"),
+        where("audience", "in", [audienceFilter, "all"]),
+        orderBy("createdAt", "desc"),
+        limit(50),
+      );
+    } else {
+      // Admin or no filter — see everything
+      q = query(
+        collection(db, "announcements"),
+        orderBy("createdAt", "desc"),
+        limit(50),
+      );
+    }
+
+    const unsub = onSnapshot(q, (snap) => {
+      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setLoading(false);
+    });
+
+    return unsub;
+  }, [audienceFilter]);
+
+  return { data, loading };
+}
+
+// PATCH for src/hooks/useFirestore.js
+// Replace the existing postAnnouncement function with this version
+// so it returns the new document reference (needed for attachment upload).
+
+// Also add markAnnouncementRead below it.
+
+export async function postAnnouncement({
+  title,
+  message,
+  priority,
+  audience,
+  postedBy,
+  postedByName,
+  teamId,
+  attachments = [],
+}) {
+  const ref = await addDoc(collection(db, "announcements"), {
+    title,
+    message,
+    priority: priority || "medium",
+    audience: audience || "all",
+    postedBy,
+    postedByName,
+    teamId: teamId || null,
+    readBy: [],
+    attachments, // ← new field
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  return ref; // ← returns { id, ... }
+}
+
+/**
+ * markAnnouncementRead — add userId to readBy array.
+ * Safe to call multiple times (arrayUnion is idempotent).
+ */
+export async function markAnnouncementRead(announcementId, userId) {
+  await updateDoc(doc(db, "announcements", announcementId), {
+    readBy: arrayUnion(userId),
+    updatedAt: serverTimestamp(),
+  });
+}
+// ────────────────────────────────────────────────────────────
+// USER HOOKS
+// ────────────────────────────────────────────────────────────
+
+/** All users ordered by name — used by admin. */
+export function useAllUsers() {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const q = query(collection(db, "users"), orderBy("displayName", "asc"));
+
+    const unsub = onSnapshot(q, (snap) => {
+      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setLoading(false);
+    });
+
+    return unsub;
+  }, []);
+
+  return { data, loading };
+}
+
+/** Team members under a specific lead. */
+export function useTeamMembers(leadId) {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!leadId) {
+      setData([]);
+      setLoading(false);
+      return;
+    }
+
+    const q = query(
+      collection(db, "users"),
+      where("teamId", "==", leadId),
+      orderBy("displayName", "asc"),
+    );
+
+    const unsub = onSnapshot(q, (snap) => {
+      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setLoading(false);
+    });
+
+    return unsub;
+  }, [leadId]);
+
+  return { data, loading };
+}
+
+// ────────────────────────────────────────────────────────────
+// LEAVE REQUEST HOOKS
+// ────────────────────────────────────────────────────────────
+
+export function useMyLeaveRequests(userId) {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!userId) {
+      setData([]);
+      setLoading(false);
+      return;
+    }
+
+    const q = query(
+      collection(db, "leaveRequests"),
+      where("userId", "==", userId),
+      orderBy("createdAt", "desc"),
+    );
+
+    const unsub = onSnapshot(q, (snap) => {
+      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setLoading(false);
+    });
+
+    return unsub;
+  }, [userId]);
+
+  return { data, loading };
+}
+
+export function useTeamLeaveRequests(leadId) {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!leadId) {
+      setData([]);
+      setLoading(false);
+      return;
+    }
+
+    const q = query(
+      collection(db, "leaveRequests"),
+      where("teamId", "==", leadId),
+      where("status", "==", "pending_lead"),
+      orderBy("createdAt", "desc"),
+    );
+
+    const unsub = onSnapshot(q, (snap) => {
+      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setLoading(false);
+    });
+
+    return unsub;
+  }, [leadId]);
+
+  return { data, loading };
+}
+
+export function useAllLeaveRequests() {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const q = query(
+      collection(db, "leaveRequests"),
+      orderBy("createdAt", "desc"),
+    );
+
+    const unsub = onSnapshot(q, (snap) => {
+      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setLoading(false);
+    });
+
+    return unsub;
+  }, []);
+
+  return { data, loading };
+}
+
+export async function submitLeaveRequest(
+  userProfile,
+  { leaveType, fromDate, toDate, reason, handoverTo, handoverToName },
+) {
+  const from = new Date(fromDate);
+  const to = new Date(toDate);
+  const totalDays = Math.ceil((to - from) / 86_400_000) + 1;
+
+  await addDoc(collection(db, "leaveRequests"), {
+    userId: userProfile.uid,
+    employeeId: userProfile.employeeId || "",
+    displayName: userProfile.displayName || "",
+    department: userProfile.department || "",
+    teamId: userProfile.teamId || null,
+    leaveType,
+    fromDate,
+    toDate,
+    totalDays,
+    reason,
+    handoverTo: handoverTo || null,
+    handoverToName: handoverToName || "",
+    status: "pending_lead",
+    reviewedBy: null,
+    reviewNote: "",
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function reviewLeaveRequest(
+  requestId,
+  status,
+  reviewedBy,
+  reviewNote = "",
+) {
+  await updateDoc(doc(db, "leaveRequests", requestId), {
+    status,
+    reviewedBy,
+    reviewNote,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function deductLeaveBalance(userId, leaveType, days) {
+  await updateDoc(doc(db, "users", userId), {
+    [`leaveBalance.${leaveType}`]: increment(-days),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+// ────────────────────────────────────────────────────────────
+// ORG SETTINGS
+// ────────────────────────────────────────────────────────────
+
+export function useOrgSettings() {
+  return useDocument("orgSettings", "config");
+}
+// ────────────────────────────────────────────────────────────
+// MEETING STATUS HELPERS
+// ────────────────────────────────────────────────────────────
+
+export async function joinMeeting(userId, meetingId) {
+  await updateDoc(doc(db, "users", userId), {
+    inMeeting: true,
+    currentMeetingId: meetingId,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function leaveMeeting(userId) {
+  await updateDoc(doc(db, "users", userId), {
+    inMeeting: false,
+    currentMeetingId: null,
+    updatedAt: serverTimestamp(),
+  });
+}
+// ────────────────────────────────────────────────────────────
+// UTILITY FUNCTIONS (pure — no hooks)
+// ────────────────────────────────────────────────────────────
+
+/** Returns today's date as "YYYY-MM-DD" in local time. */
+export function getTodayStr() {
+  const d = new Date();
+  const yy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+/** Format a Firestore Timestamp (or Date) to "09:30 AM". */
+export function formatTime(timestamp) {
+  if (!timestamp) return "—";
+  const d = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
+  return d.toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
+
+/** Format a Firestore Timestamp to "15 Apr 2025". */
+export function formatDate(timestamp) {
+  if (!timestamp) return "—";
+  const d = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
+  return d.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
