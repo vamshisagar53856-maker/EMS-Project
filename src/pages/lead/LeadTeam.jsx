@@ -1,7 +1,7 @@
 // src/pages/lead/LeadTeam.jsx
 import React, { useState } from "react";
 import { useAuth } from "../../context/AuthContext";
-import { useTeamMembers } from "../../hooks/useFirestore";
+import { useLeadData } from "../../context/LeadContext";
 import { LEAD_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 import { doc, updateDoc, serverTimestamp } from "firebase/firestore";
@@ -9,7 +9,7 @@ import { db } from "../../firebase/config";
 
 export default function LeadTeam() {
   const { userProfile, signup } = useAuth();
-  const { data: members, loading } = useTeamMembers(userProfile?.uid);
+  const { members, membersLoading: loading } = useLeadData();
 
   const [showForm, setShowForm] = useState(false);
   const [formData, setFormData] = useState({

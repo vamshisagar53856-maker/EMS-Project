@@ -744,8 +744,8 @@ textarea {
 .attendance-status-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0.75rem;
-  margin-bottom: 1rem;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
 }
 .att-stat {
   display: flex;
@@ -766,9 +766,8 @@ textarea {
 .hours-progress {
   background: var(--bg-input);
   border-radius: 99px;
-  height: 8px;
+  height: 6px;
   position: relative;
-  margin-bottom: 1rem;
   overflow: hidden;
 }
 .hours-progress-bar {
@@ -781,11 +780,8 @@ textarea {
   transition: width 0.3s ease;
 }
 .hours-progress-label {
-  display: block;
-  text-align: center;
   font-size: 0.72rem;
   color: var(--text-muted);
-  margin-top: 0.375rem;
 }
 
 .live-clock {
@@ -836,6 +832,7 @@ textarea {
   color: var(--green);
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 0.5rem;
   flex-wrap: wrap;
 }
@@ -846,6 +843,125 @@ textarea {
   font-weight: 600;
   padding: 0.15rem 0.4rem;
   border-radius: 4px;
+}
+
+/* ── New Compact Styles ── */
+.compact-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--blue-bg);
+  border: 1px solid var(--blue);
+  border-radius: var(--radius-sm);
+  margin-bottom: 0.75rem;
+  font-size: 0.8rem;
+}
+.banner-icon { font-size: 1rem; }
+.banner-content { flex: 1; display: flex; align-items: center; }
+.banner-title { font-weight: 700; color: var(--blue-text); }
+.banner-subtitle { color: var(--text-muted); margin-left: 0.5rem; }
+
+.progress-section {
+  margin-bottom: 0.75rem;
+}
+.progress-footer {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.25rem;
+}
+.expected-out {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.active-break-card {
+  padding: 0.625rem;
+  background: #fff3cd;
+  border-radius: 0.5rem;
+  margin-bottom: 0.75rem;
+  border: 1px solid #ffc107;
+}
+.active-break-card.over-limit {
+  background: #ffe0e0;
+  border-color: #f5c6c6;
+}
+.break-info {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.375rem;
+}
+.break-name {
+  font-size: 0.825rem;
+  font-weight: 600;
+  color: #856404;
+}
+.over-limit .break-name { color: #c0392b; }
+.break-timer-val {
+  font-size: 1rem;
+  font-weight: 700;
+  font-family: var(--font-mono);
+}
+.break-progress-bg {
+  height: 4px;
+  background: #e9ecef;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.break-progress-fill {
+  height: 100%;
+  transition: width 1s linear;
+}
+
+.break-section {
+  margin-bottom: 0.75rem;
+  padding: 0.625rem;
+  background: var(--bg-input);
+  border-radius: 0.5rem;
+}
+.break-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+}
+.btn-break-item {
+  padding: 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: var(--bg-card);
+  border: 1.5px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  transition: all 0.15s;
+}
+.btn-break-item:hover:not(:disabled) {
+  border-color: var(--brand-accent);
+  color: var(--brand-accent);
+}
+.btn-break-item.active {
+  background: var(--brand-accent-light);
+  border-color: var(--brand-accent);
+  color: var(--brand-accent);
+}
+.btn-break-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-end-break-action {
+  width: 100%;
+  padding: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  background: var(--brand-accent);
+  color: white;
+  border-radius: var(--radius-sm);
+  margin-bottom: 0.75rem;
+  border: none;
+}
+.btn-end-break-action:hover {
+  filter: brightness(0.9);
 }
 
 /* ── Meetings ───────────────────────────────────────────── */

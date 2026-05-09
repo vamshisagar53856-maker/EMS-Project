@@ -6,7 +6,6 @@
     useAllUsers,
     createTask,
     updateTaskStatus,
-    formatDate,
   } from "../../hooks/useFirestore";
   import { ADMIN_NAV } from "../../utils/navigation";
   import Layout from "../../components/common/Layout";
@@ -18,7 +17,7 @@ function getTodayStr() {
     const { userProfile } = useAuth();
     const { data: tasks, loading: tLoad } = useAllTasks();
     const { data: users } = useAllUsers();
-    const employees = users.filter((u) => u.role !== "admin");
+    const employees = users.filter((u) => u.role !== "admin" && u.isActive);
 
     const [form, setForm] = useState({
       title: "",

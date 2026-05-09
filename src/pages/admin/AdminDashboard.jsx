@@ -18,6 +18,7 @@ import {
 } from "../../hooks/useFirestore";
 import { ADMIN_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
+import AttendanceCard from "../../components/attendance/AttendanceCard";
   
 
 /** Returns today's date as "YYYY-MM-DD" in local time. */
@@ -51,28 +52,28 @@ export default function AdminDashboard() {
   const { data: announcements }                 = useAnnouncements();
   const { data: leaveRequests }                 = useAllLeaveRequests();
 
+  // ── Stats Calculation ──
   const employees  = users.filter((u) => u.isActive);
   const present    = attendance.filter((a) => a.status === "present");
-
-  // ── FIX: count on-leave from approved leaveRequests covering today ──
   const onLeaveCount = countOnLeaveToday(leaveRequests);
-
   const absent = Math.max(0, employees.length - present.length - onLeaveCount);
 
   const attendRate = employees.length > 0
     ? Math.round((present.length / employees.length) * 100)
     : 0;
 
-  const today = new Date().toLocaleDateString("en-IN", {
+  const todayStr = new Date().toLocaleDateString("en-IN", {
     weekday: "long", day: "numeric", month: "long", year: "numeric",
   });
+
+  const uid = userProfile?.uid;
 
   return (
     <Layout navItems={ADMIN_NAV} panelLabel="Admin Panel">
       <div className="page-header">
         <div>
           <h1 className="page-title">Dashboard</h1>
-          <p className="page-subtitle">{today}</p>
+          <p className="page-subtitle">{todayStr}</p>
         </div>
         <div className="user-greeting">
           <span>Welcome, {userProfile?.displayName?.split(" ")[0]} 👋</span>
@@ -114,6 +115,9 @@ export default function AdminDashboard() {
 
       {/* ── Bottom grid ───────────────────────── */}
       <div className="dashboard-grid">
+        {/* ── My Attendance Today (Shared Component) ── */}
+        <AttendanceCard userId={uid} userProfile={userProfile} />
+
         {/* Today's check-ins */}
         <div className="dashboard-card">
           <div className="card-header">

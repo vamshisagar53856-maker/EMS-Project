@@ -262,7 +262,7 @@ export default function AdminLeave() {
                     </span>
                   </td>
                   <td>
-                    {r.status === "pending" || r.status === "pending_admin" ? (
+                    {r.status === "pending_admin" ? (
                       <div className="action-btns">
                         <button
                           className="btn-success-sm"
@@ -291,7 +291,7 @@ export default function AdminLeave() {
                           {processing[r.id] ? "…" : "✗ Reject"}
                         </button>
                       </div>
-                    ) : (
+                    ) : r.status === "approved" || r.status === "rejected" ? (
                       <span
                         style={{
                           fontSize: "0.8rem",
@@ -299,6 +299,15 @@ export default function AdminLeave() {
                         }}
                       >
                         Reviewed
+                      </span>
+                    ) : (
+                      <span
+                        style={{
+                          fontSize: "0.8rem",
+                          color: "var(--text-muted)",
+                        }}
+                      >
+                        Pending Lead
                       </span>
                     )}
                   </td>

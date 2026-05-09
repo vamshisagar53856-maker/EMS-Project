@@ -5,6 +5,7 @@ export const ADMIN_NAV = [
     items: [
       { to: "/admin/dashboard",     icon: "📊", label: "Dashboard"      },
       { to: "/admin/attendance",    icon: "📋", label: "Attendance"     },
+      { to: "/admin/my-attendance", icon: "👤", label: "My Attendance"  },
       { to: "/admin/employees",     icon: "👥", label: "Employees"      },
       { to: "/admin/tasks",         icon: "✅", label: "Tasks"          },
       { to: "/admin/taskboard",     icon: "📌", label: "Task Board"     },
@@ -30,6 +31,7 @@ export const LEAD_NAV = [
     items: [
       { to: "/lead/dashboard",     icon: "📊", label: "Team Dashboard"  },
       { to: "/lead/attendance",    icon: "📋", label: "Team Attendance" },
+      { to: "/lead/my-attendance",  icon: "👤", label: "My Attendance"   },
       { to: "/lead/team",          icon: "👥", label: "My Team"         },
       { to: "/lead/tasks",         icon: "✅", label: "Tasks"           },
       { to: "/lead/taskboard",     icon: "📌", label: "Task Board"      },
@@ -46,6 +48,7 @@ export const EMPLOYEE_NAV = [
     section: "Main",
     items: [
       { to: "/employee/dashboard",     icon: "📊", label: "Dashboard"      },
+      { to: "/employee/my-attendance", icon: "👤", label: "My Attendance"  },
       { to: "/employee/tasks",         icon: "✅", label: "My Tasks"       },
       { to: "/employee/taskboard",     icon: "📌", label: "Task Board"     },
       { to: "/employee/meetings",      icon: "📅", label: "Meetings"       },

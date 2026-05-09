@@ -4,13 +4,13 @@
 import React, { useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import {
-  useTeamLeaveRequests,
   useMyLeaveRequests,
   reviewLeaveRequest,
   submitLeaveRequest,
   useAllUsers,
   getTodayStr,
 } from "../../hooks/useFirestore";
+import { useLeadData } from "../../context/LeadContext";
 import { LEAD_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 
@@ -18,9 +18,8 @@ export default function LeadLeave() {
   const { userProfile } = useAuth();
   const uid = userProfile?.uid;
 
-  // Team leave requests (pending_lead status)
-  const { data: teamRequests, loading: teamLoading } =
-    useTeamLeaveRequests(uid);
+  // Team leave requests (pending_lead status) from LeadContext
+  const { leaves: teamRequests, leavesLoading: teamLoading } = useLeadData();
 
   // Lead's own leave requests
   const { data: myRequests, loading: myLoading } = useMyLeaveRequests(uid);

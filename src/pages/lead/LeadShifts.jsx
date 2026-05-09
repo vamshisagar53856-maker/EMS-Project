@@ -13,7 +13,7 @@ import {
   assignShift,
   removeShiftAssignment,
 } from "../../hooks/useFirestoreExtensions";
-import { useTeamMembers } from "../../hooks/useFirestore";
+import { useLeadData } from "../../context/LeadContext";
 import { LEAD_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 
@@ -53,7 +53,7 @@ const SHIFT_TYPE_ICONS = {
 
 export default function LeadShifts() {
   const { userProfile } = useAuth();
-  const { data: members, loading: mLoad } = useTeamMembers(userProfile?.uid);
+  const { members, membersLoading: mLoad } = useLeadData();
   const { data: shifts, loading: sLoad } = useShifts();
   const { data: assignments, loading: aLoad } = useAllShiftAssignments();
 
