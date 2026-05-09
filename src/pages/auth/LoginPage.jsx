@@ -92,8 +92,12 @@ export default function LoginPage() {
       <div className="login-brand">
         <div className="login-brand-inner">
           <div className="login-logo">
-            <span className="login-logo-text">SA</span>
-          </div>
+  <img
+    src="/logo.png"
+    alt="Samriddhi Anveshana Logo"
+    className="login-logo-image"
+  />
+</div>
           <h1 className="login-brand-name">Samriddhi Anveshana</h1>
           <p className="login-brand-tagline">HR Management System</p>
           <div className="login-brand-features">
