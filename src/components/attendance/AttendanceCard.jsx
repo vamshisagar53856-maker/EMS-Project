@@ -27,7 +27,7 @@ function shiftHours(startTime, endTime) {
   if (!startTime || !endTime) return 8;
   const [sh, sm] = startTime.split(":").map(Number);
   const [eh, em] = endTime.split(":").map(Number);
-  let mins = (eh * 60 + em) - (sh * 60 + sm);
+  let mins = eh * 60 + em - (sh * 60 + sm);
   if (mins < 0) mins += 1440;
   return Math.round((mins / 60) * 10) / 10;
 }
@@ -73,25 +73,28 @@ export default function AttendanceCard({ userId, userProfile }) {
   const { data: isOnLeave } = useIsEmployeeOnLeave(userId);
   const { data: isHoliday } = useTodayHoliday();
 
+  // ── Weekend check ────────────────────────────────────────
+  const isWeekend = new Date().getDay() === 0 || new Date().getDay() === 6;
+
   // ── Break timer logic ────────────────────────────────────
   useEffect(() => {
     let interval;
     const activeBreak = todayAtt?.breaks?.find((b) => !b.endTime);
-    
+
     if (activeBreak?.startTime) {
       const start = activeBreak.startTime.toDate
         ? activeBreak.startTime.toDate()
         : new Date(activeBreak.startTime);
-      
+
       setBreakElapsed(Math.floor((Date.now() - start.getTime()) / 1000));
-      
+
       interval = setInterval(() => {
         setBreakElapsed((prev) => prev + 1);
       }, 1000);
     } else {
       setBreakElapsed(0);
     }
-    
+
     return () => clearInterval(interval);
   }, [todayAtt?.breaks]);
 
@@ -120,8 +123,18 @@ export default function AttendanceCard({ userId, userProfile }) {
       setAttErr("Attendance available only during your assigned shift.");
       return;
     }
-    if (isOnLeave) { setAttErr("Cannot check in: You are on approved leave today."); return; }
-    if (isHoliday) { setAttErr("Cannot check in: Today is a declared holiday."); return; }
+    if (isOnLeave) {
+      setAttErr("Cannot check in: You are on approved leave today.");
+      return;
+    }
+    if (isHoliday) {
+      setAttErr("Cannot check in: Today is a declared holiday.");
+      return;
+    }
+    if (isWeekend) {
+      setAttErr("Attendance is disabled on weekends.");
+      return;
+    }
     setChecking(true);
     try {
       await checkIn(userProfile, mode, shiftStartTime);
@@ -152,9 +165,16 @@ export default function AttendanceCard({ userId, userProfile }) {
       setAttErr("Account inactive.");
       return;
     }
+    if (isWeekend) {
+      setAttErr("Attendance is disabled on weekends.");
+      return;
+    }
     setBreakStarting(breakType);
-    try { await startBreak(todayAtt.id, breakType); }
-    catch (err) { setAttErr(err.message); }
+    try {
+      await startBreak(todayAtt.id, breakType);
+    } catch (err) {
+      setAttErr(err.message);
+    }
     setBreakStarting("");
   }
 
@@ -164,8 +184,15 @@ export default function AttendanceCard({ userId, userProfile }) {
       setAttErr("Account inactive.");
       return;
     }
-    try { await endBreak(todayAtt.id); }
-    catch (err) { setAttErr(err.message); }
+    if (isWeekend) {
+      setAttErr("Attendance is disabled on weekends.");
+      return;
+    }
+    try {
+      await endBreak(todayAtt.id);
+    } catch (err) {
+      setAttErr(err.message);
+    }
   }
 
   // Progress bar calculation
@@ -190,6 +217,20 @@ export default function AttendanceCard({ userId, userProfile }) {
     );
   }
 
+  if (isWeekend) {
+    return (
+      <div className="dashboard-card attendance-widget">
+        <div className="card-header">
+          <h3 className="card-title">Today's Attendance</h3>
+          <span className="live-clock">{shiftStatus.currentTimeStr}</span>
+        </div>
+        <div className="attendance-disabled-banner">
+          Today is a weekend. Attendance is disabled.
+        </div>
+      </div>
+    );
+  }
+
   const activeBreak = todayAtt?.breaks?.find((b) => !b.endTime);
 
   return (
@@ -209,7 +250,7 @@ export default function AttendanceCard({ userId, userProfile }) {
         {/* Shift Info Banner */}
         <div className="shift-info-banner compact-banner">
           <span className="banner-icon">
-            {shiftName ? (SHIFT_TYPE_ICON[shiftType] || "⚙️") : "⚠️"}
+            {shiftName ? SHIFT_TYPE_ICON[shiftType] || "⚙️" : "⚠️"}
           </span>
           <div className="banner-content">
             <span className="banner-title">
@@ -221,7 +262,10 @@ export default function AttendanceCard({ userId, userProfile }) {
             </span>
           </div>
           {todayAtt?.checkIn && shiftThreshold && (
-            <span className={`status-pill status-pill--${todayAtt.isLate ? "red" : "green"}`} style={{ flexShrink: 0 }}>
+            <span
+              className={`status-pill status-pill--${todayAtt.isLate ? "red" : "green"}`}
+              style={{ flexShrink: 0 }}
+            >
               {todayAtt.isLate ? `+${todayAtt.lateByMinutes}m late` : "On time"}
             </span>
           )}
@@ -249,19 +293,30 @@ export default function AttendanceCard({ userId, userProfile }) {
         <div className="attendance-status-grid">
           <div className="att-stat">
             <span className="att-stat-label">Check In</span>
-            <span className="att-stat-value">{todayAtt ? formatTime(todayAtt.checkIn) : "—"}</span>
+            <span className="att-stat-value">
+              {todayAtt ? formatTime(todayAtt.checkIn) : "—"}
+            </span>
           </div>
           <div className="att-stat">
             <span className="att-stat-label">Check Out</span>
-            <span className="att-stat-value">{todayAtt?.checkOut ? formatTime(todayAtt.checkOut) : "—"}</span>
+            <span className="att-stat-value">
+              {todayAtt?.checkOut ? formatTime(todayAtt.checkOut) : "—"}
+            </span>
           </div>
           <div className="att-stat">
             <span className="att-stat-label">Hours</span>
-            <span className="att-stat-value">{liveHours > 0 ? `${liveHours.toFixed(1)}h` : "—"}</span>
+            <span className="att-stat-value">
+              {liveHours > 0 ? `${liveHours.toFixed(1)}h` : "—"}
+            </span>
           </div>
           <div className="att-stat">
             <span className="att-stat-label">Mode</span>
-            <span className="att-stat-value" style={{ textTransform: "capitalize" }}>{todayAtt?.mode || mode}</span>
+            <span
+              className="att-stat-value"
+              style={{ textTransform: "capitalize" }}
+            >
+              {todayAtt?.mode || mode}
+            </span>
           </div>
         </div>
 
@@ -273,7 +328,8 @@ export default function AttendanceCard({ userId, userProfile }) {
                 className="hours-progress-bar"
                 style={{
                   width: `${progressPct}%`,
-                  background: progressPct >= 100 ? "var(--green)" : "var(--brand-accent)",
+                  background:
+                    progressPct >= 100 ? "var(--green)" : "var(--brand-accent)",
                 }}
               />
             </div>
@@ -291,31 +347,42 @@ export default function AttendanceCard({ userId, userProfile }) {
         )}
 
         {/* Active break indicator */}
-        {activeBreak && (() => {
-          const maxMins = activeBreak.breakType === "lunch" ? 45 : 30;
-          const elapsedMin = Math.floor(breakElapsed / 60);
-          const elapsedSec = breakElapsed % 60;
-          const overLimit = elapsedMin >= maxMins;
-          return (
-            <div className={`active-break-card ${overLimit ? 'over-limit' : ''}`}>
-              <div className="break-info">
-                <span className="break-name">
-                  {activeBreak.breakType === "lunch" ? "🍽️" : "☕"}{" "}
-                  {activeBreak.breakType === "tea1" ? "Tea 1" : activeBreak.breakType === "tea2" ? "Tea 2" : "Lunch"}
-                </span>
-                <span className="break-timer-val">
-                  {String(elapsedMin).padStart(2, "0")}:{String(elapsedSec).padStart(2, "0")}
-                </span>
+        {activeBreak &&
+          (() => {
+            const maxMins = activeBreak.breakType === "lunch" ? 45 : 30;
+            const elapsedMin = Math.floor(breakElapsed / 60);
+            const elapsedSec = breakElapsed % 60;
+            const overLimit = elapsedMin >= maxMins;
+            return (
+              <div
+                className={`active-break-card ${overLimit ? "over-limit" : ""}`}
+              >
+                <div className="break-info">
+                  <span className="break-name">
+                    {activeBreak.breakType === "lunch" ? "🍽️" : "☕"}{" "}
+                    {activeBreak.breakType === "tea1"
+                      ? "Tea 1"
+                      : activeBreak.breakType === "tea2"
+                        ? "Tea 2"
+                        : "Lunch"}
+                  </span>
+                  <span className="break-timer-val">
+                    {String(elapsedMin).padStart(2, "0")}:
+                    {String(elapsedSec).padStart(2, "0")}
+                  </span>
+                </div>
+                <div className="break-progress-bg">
+                  <div
+                    className="break-progress-fill"
+                    style={{
+                      width: `${Math.min((elapsedMin / maxMins) * 100, 100)}%`,
+                      background: overLimit ? "var(--red)" : "var(--amber)",
+                    }}
+                  />
+                </div>
               </div>
-              <div className="break-progress-bg">
-                <div className="break-progress-fill" style={{
-                  width: `${Math.min((elapsedMin / maxMins) * 100, 100)}%`,
-                  background: overLimit ? "var(--red)" : "var(--amber)",
-                }} />
-              </div>
-            </div>
-          );
-        })()}
+            );
+          })()}
 
         {/* Break buttons */}
         {todayAtt && !todayAtt.checkOut && (
@@ -326,18 +393,41 @@ export default function AttendanceCard({ userId, userProfile }) {
                 { key: "tea2", label: "☕ Tea 2" },
                 { key: "lunch", label: "🍽️ Lunch" },
               ].map(({ key, label }) => {
-                const alreadyUsed = (todayAtt?.breaks || []).some(b => b.breakType === key && b.endTime);
+                const alreadyUsed = (todayAtt?.breaks || []).some(
+                  (b) => b.breakType === key && b.endTime,
+                );
                 const isThisActive = activeBreak?.breakType === key;
-                const isDisabled = alreadyUsed || !!activeBreak || breakStarting === key || isOnLeave || isHoliday || !shiftStatus.isDuringShift;
+                const isDisabled =
+                  alreadyUsed ||
+                  !!activeBreak ||
+                  breakStarting === key ||
+                  isOnLeave ||
+                  isHoliday ||
+                  isWeekend ||
+                  !shiftStatus.isDuringShift;
                 return (
                   <button
                     key={key}
-                    className={`btn-break-item ${isThisActive ? 'active' : ''}`}
+                    className={`btn-break-item ${isThisActive ? "active" : ""}`}
                     onClick={() => !isThisActive && handleStartBreak(key)}
                     disabled={isDisabled || userProfile?.isActive === false}
-                    title={userProfile?.isActive === false ? "Account inactive" : alreadyUsed ? `${label} taken` : !!activeBreak && !isThisActive ? "End current break first" : ""}
+                    title={
+                      userProfile?.isActive === false
+                        ? "Account inactive"
+                        : alreadyUsed
+                          ? `${label} taken`
+                          : !!activeBreak && !isThisActive
+                            ? "End current break first"
+                            : ""
+                    }
                   >
-                    {breakStarting === key ? "…" : alreadyUsed ? "✓" : isThisActive ? "Act." : label}
+                    {breakStarting === key
+                      ? "…"
+                      : alreadyUsed
+                        ? "✓"
+                        : isThisActive
+                          ? "Act."
+                          : label}
                   </button>
                 );
               })}
@@ -347,8 +437,8 @@ export default function AttendanceCard({ userId, userProfile }) {
 
         {/* End break button */}
         {activeBreak && (
-          <button 
-            className="btn-end-break-action" 
+          <button
+            className="btn-end-break-action"
             onClick={handleEndBreak}
             disabled={userProfile?.isActive === false}
           >
@@ -362,31 +452,68 @@ export default function AttendanceCard({ userId, userProfile }) {
             <button
               className="btn-checkin"
               onClick={handleCheckIn}
-              disabled={checking || isOnLeave || isHoliday || shiftLoading || !shiftStatus.isWithinWindow || userProfile?.isActive === false}
+              disabled={
+                checking ||
+                isOnLeave ||
+                isHoliday ||
+                isWeekend ||
+                shiftLoading ||
+                !shiftStatus.isWithinWindow ||
+                userProfile?.isActive === false
+              }
               title={
-                userProfile?.isActive === false ? "Account inactive"
-                : isOnLeave ? "On leave today"
-                : isHoliday ? "Today is a holiday"
-                : shiftLoading ? "Loading shift..."
-                : !shiftStatus.isWithinWindow ? "Available only during assigned shift."
-                : `Check in starts at ${fmt12(shiftStartTime)}`
+                userProfile?.isActive === false
+                  ? "Account inactive"
+                  : isOnLeave
+                    ? "On leave today"
+                    : isHoliday
+                      ? "Today is a holiday"
+                      : shiftLoading
+                        ? "Loading shift..."
+                        : !shiftStatus.isWithinWindow
+                          ? "Available only during assigned shift."
+                          : `Check in starts at ${fmt12(shiftStartTime)}`
               }
             >
-              {checking ? "Checking in…" : shiftLoading ? "Loading…" : `🟢 Check In${shiftName ? ` (${fmt12(shiftStartTime)})` : ""}`}
+              {checking
+                ? "Checking in…"
+                : shiftLoading
+                  ? "Loading…"
+                  : `🟢 Check In${shiftName ? ` (${fmt12(shiftStartTime)})` : ""}`}
             </button>
           ) : !todayAtt.checkOut ? (
             <button
               className="btn-checkout"
               onClick={handleCheckOut}
-              disabled={checking || !!activeBreak || !shiftStatus.isDuringShift || userProfile?.isActive === false}
-              title={userProfile?.isActive === false ? "Account inactive" : activeBreak ? "End break first" : !shiftStatus.isDuringShift ? "Available only during shift hours" : `Shift ends at ${fmt12(shiftEndTime)}`}
+              disabled={
+                checking ||
+                !!activeBreak ||
+                !shiftStatus.isDuringShift ||
+                userProfile?.isActive === false
+              }
+              title={
+                userProfile?.isActive === false
+                  ? "Account inactive"
+                  : activeBreak
+                    ? "End break first"
+                    : !shiftStatus.isDuringShift
+                      ? "Available only during shift hours"
+                      : `Shift ends at ${fmt12(shiftEndTime)}`
+              }
             >
-              {checking ? "Checking out…" : `🔴 Check Out${shiftName ? ` (${fmt12(shiftEndTime)})` : ""}`}
+              {checking
+                ? "Checking out…"
+                : `🔴 Check Out${shiftName ? ` (${fmt12(shiftEndTime)})` : ""}`}
             </button>
           ) : (
             <div className="att-done">
-              ✅ Attendance recorded — {liveHours.toFixed(1)}h of {shiftDuration}h shift
-              {todayAtt.isLate && <span className="late-badge">Late by {todayAtt.lateByMinutes}m</span>}
+              ✅ Attendance recorded — {liveHours.toFixed(1)}h of{" "}
+              {shiftDuration}h shift
+              {todayAtt.isLate && (
+                <span className="late-badge">
+                  Late by {todayAtt.lateByMinutes}m
+                </span>
+              )}
             </div>
           )}
         </div>

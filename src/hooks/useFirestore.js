@@ -399,6 +399,12 @@ export async function checkIn(
   const today = getTodayStr();
   const now = Timestamp.now();
 
+  // Weekend check
+  const dayOfWeek = new Date().getDay();
+  if (dayOfWeek === 0 || dayOfWeek === 6) {
+    throw new Error("Attendance is disabled on weekends.");
+  }
+
   // Prevent double check-in
   const existing = await getDocs(
     query(
@@ -443,6 +449,12 @@ export async function checkIn(
 }
 
 export async function checkOut(attendanceId, checkInTimestamp) {
+  // Weekend check
+  const dayOfWeek = new Date().getDay();
+  if (dayOfWeek === 0 || dayOfWeek === 6) {
+    throw new Error("Attendance is disabled on weekends.");
+  }
+
   const now = Timestamp.now();
   const msWorked = now.toDate() - checkInTimestamp.toDate();
   const hoursWorked = Math.round((msWorked / 3_600_000) * 100) / 100;
@@ -461,6 +473,12 @@ export async function checkOut(attendanceId, checkInTimestamp) {
  * @param {string} breakType     - "tea1" | "tea2" | "lunch"
  */
 export async function startBreak(attendanceId, breakType) {
+  // Weekend check
+  const dayOfWeek = new Date().getDay();
+  if (dayOfWeek === 0 || dayOfWeek === 6) {
+    throw new Error("Attendance is disabled on weekends.");
+  }
+
   const now = Timestamp.now();
   const breakRecord = {
     breakType,
@@ -481,6 +499,12 @@ export async function startBreak(attendanceId, breakType) {
  * @param {string} attendanceId  - Attendance document ID
  */
 export async function endBreak(attendanceId) {
+  // Weekend check
+  const dayOfWeek = new Date().getDay();
+  if (dayOfWeek === 0 || dayOfWeek === 6) {
+    throw new Error("Attendance is disabled on weekends.");
+  }
+
   const attDoc = await getDoc(doc(db, "attendance", attendanceId));
   if (!attDoc.exists()) throw new Error("Attendance record not found");
 

@@ -16,59 +16,59 @@
      BRAND COLORS
      =================================================== */
 
-  --brand-primary: #1B4B31;
-  --brand-accent: #1B4B31;
-  --brand-accent-light: #EAF4EE;
+  --brand-primary: #1b4b31;
+  --brand-accent: #1b4b31;
+  --brand-accent-light: #eaf4ee;
 
   /* Sidebar */
-  --sidebar-bg: #1B4B31;
+  --sidebar-bg: #1b4b31;
   --sidebar-width: 240px;
   --sidebar-collapsed: 64px;
 
-  --sidebar-text: #DCE9E1;
-  --sidebar-active-bg: rgba(255,255,255,0.12);
-  --sidebar-active-text: #FFFFFF;
-  --sidebar-hover-bg: rgba(255,255,255,0.08);
-  --sidebar-border: rgba(255,255,255,0.08);
+  --sidebar-text: #dce9e1;
+  --sidebar-active-bg: rgba(255, 255, 255, 0.12);
+  --sidebar-active-text: #ffffff;
+  --sidebar-hover-bg: rgba(255, 255, 255, 0.08);
+  --sidebar-border: rgba(255, 255, 255, 0.08);
 
   /* Backgrounds */
-  --bg-page: #F6FAF7;
-  --bg-card: #FFFFFF;
-  --bg-input: #FFFFFF;
+  --bg-page: #f6faf7;
+  --bg-card: #ffffff;
+  --bg-input: #ffffff;
 
   /* Borders */
-  --border: #D8E6DE;
-  --border-focus: #1B4B31;
+  --border: #d8e6de;
+  --border-focus: #1b4b31;
 
   /* Typography */
-  --text-primary: #1B4B31;
+  --text-primary: #1b4b31;
   --text-secondary: #486654;
-  --text-muted: #6F8C79;
+  --text-muted: #6f8c79;
 
   /* Status */
-  --green: #1B4B31;
-  --green-bg: #EAF4EE;
-  --green-text: #1B4B31;
+  --green: #1b4b31;
+  --green-bg: #eaf4ee;
+  --green-text: #1b4b31;
 
-  --red: #1B4B31;
-  --red-bg: #F3F8F5;
-  --red-text: #1B4B31;
+  --red: #1b4b31;
+  --red-bg: #f3f8f5;
+  --red-text: #1b4b31;
 
-  --blue: #1B4B31;
-  --blue-bg: #EEF5F1;
-  --blue-text: #1B4B31;
+  --blue: #1b4b31;
+  --blue-bg: #eef5f1;
+  --blue-text: #1b4b31;
 
-  --amber: #1B4B31;
-  --amber-bg: #F5F9F6;
-  --amber-text: #1B4B31;
+  --amber: #1b4b31;
+  --amber-bg: #f5f9f6;
+  --amber-text: #1b4b31;
 
-  --purple: #1B4B31;
-  --purple-bg: #F0F6F2;
-  --purple-text: #1B4B31;
+  --purple: #1b4b31;
+  --purple-bg: #f0f6f2;
+  --purple-text: #1b4b31;
 
-  --gray: #5E7567;
-  --gray-bg: #F3F7F4;
-  --gray-text: #1B4B31;
+  --gray: #5e7567;
+  --gray-bg: #f3f7f4;
+  --gray-text: #1b4b31;
 
   /* Radius */
   --radius-sm: 8px;
@@ -76,22 +76,14 @@
   --radius-lg: 18px;
 
   /* Shadows */
-  --shadow-sm: 0 2px 6px rgba(27,75,49,0.06);
-  --shadow: 0 8px 18px rgba(27,75,49,0.10);
-  --shadow-lg: 0 16px 34px rgba(27,75,49,0.14);
+  --shadow-sm: 0 2px 6px rgba(27, 75, 49, 0.06);
+  --shadow: 0 8px 18px rgba(27, 75, 49, 0.1);
+  --shadow-lg: 0 16px 34px rgba(27, 75, 49, 0.14);
 
   /* Gradients */
-  --gradient-primary: linear-gradient(
-    135deg,
-    #1B4B31 0%,
-    #245C3D 100%
-  );
+  --gradient-primary: linear-gradient(135deg, #1b4b31 0%, #245c3d 100%);
 
-  --gradient-light: linear-gradient(
-    135deg,
-    #F7FAF8 0%,
-    #EAF4EE 100%
-  );
+  --gradient-light: linear-gradient(135deg, #f7faf8 0%, #eaf4ee 100%);
 }
 
 /* ── Reset ──────────────────────────────────────────────── */
@@ -108,7 +100,7 @@ html {
 }
 body {
   font-family: var(--font-main);
-  background: #F6FAF7;
+  background: #f6faf7;
   color: var(--text-primary);
   min-height: 100vh;
 }
@@ -883,10 +875,113 @@ textarea {
   margin-bottom: 0.75rem;
   font-size: 0.8rem;
 }
-.banner-icon { font-size: 1rem; }
-.banner-content { flex: 1; display: flex; align-items: center; }
-.banner-title { font-weight: 700; color: var(--blue-text); }
-.banner-subtitle { color: var(--text-muted); margin-left: 0.5rem; }
+.banner-icon {
+  font-size: 1rem;
+}
+.banner-content {
+  flex: 1;
+  display: flex;
+  align-items: center;
+}
+.banner-title {
+  font-weight: 700;
+  color: var(--blue-text);
+}
+.banner-subtitle {
+  color: var(--text-muted);
+  margin-left: 0.5rem;
+}
+
+.attendance-disabled-banner {
+  padding: 1rem;
+  background: var(--gray-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.analytics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.analytics-card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  min-height: auto;
+}
+
+.analytics-title {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.metric-value,
+.summary-card-value {
+  display: block;
+  font-size: 1.5rem;
+  font-weight: 700;
+  margin-bottom: 0.35rem;
+}
+
+.metric-subtext,
+.summary-card-subtitle {
+  color: #888;
+  line-height: 1.4;
+  font-size: 0.8rem;
+}
+
+.summary-card-body {
+  padding: 0.65rem 0 0;
+}
+
+.status-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.status-summary-item {
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+}
+
+.status-summary-value {
+  display: block;
+  font-size: 1.2rem;
+  font-weight: 700;
+  margin-bottom: 0.25rem;
+}
+
+.status-summary-label {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.analytics-dept-footer {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.analytics-dept-item {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.95rem;
+  color: var(--text-muted);
+}
 
 .progress-section {
   margin-bottom: 0.75rem;
@@ -923,7 +1018,9 @@ textarea {
   font-weight: 600;
   color: #856404;
 }
-.over-limit .break-name { color: #c0392b; }
+.over-limit .break-name {
+  color: #c0392b;
+}
 .break-timer-val {
   font-size: 1rem;
   font-weight: 700;
@@ -1826,7 +1923,7 @@ textarea {
 
 .login-brand {
   width: 42%;
-  background: linear-gradient(135deg, #1B4B31 0%, #1B4B31 50%, #1B4B31 100%);
+  background: linear-gradient(135deg, #1b4b31 0%, #1b4b31 50%, #1b4b31 100%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1857,7 +1954,7 @@ textarea {
   height: 90px;
   border-radius: 20px;
   overflow: hidden;
-  background: #1B4B31;
+  background: #1b4b31;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1999,7 +2096,7 @@ textarea {
   margin-top: 0.25rem;
 }
 .login-btn-primary:hover:not(:disabled) {
-  background: #1B4B31;
+  background: #1b4b31;
   box-shadow: var(--shadow);
 }
 .login-btn-primary:disabled {

@@ -11,6 +11,7 @@ import { useAuth } from "./context/AuthContext";
 
 import LoginPage from "./pages/auth/LoginPage";
 import AdminDashboard from "./pages/admin/AdminDashboard";
+import AdminAnalytics from "./pages/admin/AdminAnalytics";
 import AdminEmployees from "./pages/admin/AdminEmployees";
 import AdminAttendance from "./pages/admin/AdminAttendance";
 import AdminTasks from "./pages/admin/AdminTasks";
@@ -29,6 +30,7 @@ import LeadShifts from "./pages/lead/LeadShifts";
 import { LeadAttendance } from "./pages/lead/LeadAttendance";
 import LeadAnnouncements from "./pages/lead/LeadAnnouncements";
 import LeadLeave from "./pages/lead/LeadLeave";
+import LeadAnalytics from "./pages/lead/LeadAnalytics";
 
 import EmployeeDashboard from "./pages/employee/EmployeeDashboard";
 import EmployeeTasks from "./pages/employee/EmployeeTasks";
@@ -164,7 +166,7 @@ export default function App() {
             path="/admin/reports"
             element={
               <ProtectedRoute role="admin">
-                <AdminDashboard />
+                <AdminAnalytics />
               </ProtectedRoute>
             }
           />
@@ -186,6 +188,7 @@ export default function App() {
                   <Routes>
                     <Route path="dashboard" element={<LeadDashboard />} />
                     <Route path="attendance" element={<LeadAttendance />} />
+                    <Route path="reports" element={<LeadAnalytics />} />
                     <Route path="my-attendance" element={<MyAttendance />} />
                     <Route path="team" element={<LeadTeam />} />
                     <Route path="tasks" element={<LeadTasks />} />
@@ -193,7 +196,10 @@ export default function App() {
                     <Route path="meetings" element={<LeadMeetings />} />
                     <Route path="leave" element={<LeadLeave />} />
                     <Route path="shifts" element={<LeadShifts />} />
-                    <Route path="announcements" element={<LeadAnnouncements />} />
+                    <Route
+                      path="announcements"
+                      element={<LeadAnnouncements />}
+                    />
                   </Routes>
                 </LeadProvider>
               </ProtectedRoute>
