@@ -149,19 +149,27 @@ export function AuthProvider({ children }) {
     designation,
     employeeId,
     teamId,
+    employmentType,
     // adminEmail + adminPassword let us restore the admin session
     adminEmail,
     adminPassword,
   }) {
-    const defaultLeave = { casual: 12, sick: 12, annual: 21 };
+    const isIntern = employmentType === "intern";
+    const defaultLeave = isIntern
+      ? { casual: 3, sick: 3, annual: 0 }
+      : { casual: 12, sick: 12, annual: 21 };
     const prefix       = { admin: "ADM", lead: "TL", employee: "EMP" };
-    const autoId       = `${prefix[role] || "EMP"}-${Date.now().toString().slice(-4)}`;
+    const autoId       = `${isIntern ? "INT" : (prefix[role] || "EMP")}-${Date.now().toString().slice(-4)}`;
 
     // 1. Create the new Firebase Auth account (signs us in as them)
     const { user: newUser } = await createUserWithEmailAndPassword(auth, email, password);
     await updateProfile(newUser, { displayName });
 
-    // 2. Write their Firestore profile immediately
+    // Internship date calculation
+    const now = new Date();
+    const internEnd = new Date(now);
+    internEnd.setMonth(internEnd.getMonth() + 3);
+
     await setDoc(doc(db, "users", newUser.uid), {
       uid:              newUser.uid,
       email,
@@ -174,6 +182,12 @@ export function AuthProvider({ children }) {
       joinDate:         serverTimestamp(),
       managerId:        role === "employee" ? (teamId || null) : null,
       teamId:           role === "employee" ? (teamId || null) : null,
+      employmentType:   isIntern ? "intern" : "full-time",
+      ...(isIntern ? {
+        internshipStartDate: now.toISOString().split("T")[0],
+        internshipEndDate:   internEnd.toISOString().split("T")[0],
+        internshipStatus:    "active",
+      } : {}),
       leaveBalance:     { ...defaultLeave },
       leaveEntitlement: { ...defaultLeave },
       isActive:         true,

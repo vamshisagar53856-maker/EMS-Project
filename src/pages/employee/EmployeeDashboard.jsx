@@ -2,11 +2,12 @@
 import React from "react";
 import { useAuth } from "../../context/AuthContext";
 import {
-  useTodayAttendance,
   useMyTasks,
   useUpcomingMeetings,
   useAnnouncements,
   useMonthlyAttendance,
+  useMyLeaveRequests,
+  getTodayStr,
 } from "../../hooks/useFirestore";
 import { EMPLOYEE_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
@@ -31,10 +32,15 @@ function countWorkDays(year, month) {
 // ════════════════════════════════════════════════════════════
 export default function EmployeeDashboard() {
   const { userProfile } = useAuth();
-  const uid = userProfile?.uid;
+  const uid = userProfile?.uid || userProfile?.id;
 
   const { data: tasks }                       = useMyTasks(uid);
   const { data: meetings }                    = useUpcomingMeetings();
+  const todayStrISO = getTodayStr();
+  const todayMeetings = meetings
+    .filter(m => m.date === todayStrISO && (new Date(`${m.date}T${m.endTime || m.time}`) >= new Date()))
+    .sort((a, b) => a.time.localeCompare(b.time));
+
   const { data: announcements }               = useAnnouncements("all");
 
   const now = new Date();
@@ -52,6 +58,12 @@ export default function EmployeeDashboard() {
     weekday: "long", day: "numeric", month: "long", year: "numeric",
   });
 
+  const { data: myLeaves } = useMyLeaveRequests(uid);
+  const pendingLeavesCount = myLeaves.filter(r => r.status === "pending_lead" || r.status === "pending_admin").length;
+  
+  const balance = userProfile?.leaveBalance || {};
+  const totalBalance = (balance.casual || 0) + (balance.sick || 0) + (balance.annual || 0);
+
   return (
     <Layout navItems={EMPLOYEE_NAV} panelLabel="My Portal">
       <div className="page-header">
@@ -65,7 +77,7 @@ export default function EmployeeDashboard() {
       </div>
 
       {/* ── KPI row ─────────────────────────── */}
-      <div className="kpi-grid kpi-grid--3">
+      <div className="kpi-grid">
         <div className="kpi-card kpi-card--blue">
           <div className="kpi-icon">📅</div>
           <div className="kpi-body">
@@ -90,7 +102,66 @@ export default function EmployeeDashboard() {
             <span className="kpi-sub">{completedTasks} completed</span>
           </div>
         </div>
+        <div className="kpi-card kpi-card--purple">
+          <div className="kpi-icon">🌴</div>
+          <div className="kpi-body">
+            <span className="kpi-value">{totalBalance}</span>
+            <span className="kpi-label">Leave Balance</span>
+            <span className="kpi-sub">Total days available</span>
+          </div>
+        </div>
+        <div className="kpi-card kpi-card--blue">
+          <div className="kpi-icon">⏳</div>
+          <div className="kpi-body">
+            <span className="kpi-value">{pendingLeavesCount}</span>
+            <span className="kpi-label">Pending Leaves</span>
+            <span className="kpi-sub">Awaiting approval</span>
+          </div>
+        </div>
       </div>
+
+      {/* ── Internship Progress (interns only) ─── */}
+      {userProfile?.employmentType === "intern" && (() => {
+        const start = userProfile.internshipStartDate ? new Date(userProfile.internshipStartDate) : null;
+        const end = userProfile.internshipEndDate ? new Date(userProfile.internshipEndDate) : null;
+        const now = new Date();
+        const totalDays = start && end ? Math.ceil((end - start) / 86400000) : 90;
+        const elapsed = start ? Math.ceil((now - start) / 86400000) : 0;
+        const remaining = end ? Math.max(0, Math.ceil((end - now) / 86400000)) : 0;
+        const pct = totalDays > 0 ? Math.min(100, Math.round((elapsed / totalDays) * 100)) : 0;
+        const remainLabel = remaining <= 0 ? "Completed"
+          : remaining <= 30 ? `${remaining} Days Left`
+          : `${Math.floor(remaining / 30)}M ${remaining % 30}D Left`;
+        const status = userProfile.internshipStatus === "converted" ? "Converted to Full-Time"
+          : remaining <= 0 ? "Completed"
+          : remaining <= 15 ? "Completing Soon"
+          : "Active";
+        return (
+          <div className="dashboard-card" style={{ marginBottom: "0.5rem" }}>
+            <div className="card-header">
+              <h3 className="card-title">🎓 Internship Progress</h3>
+              <span className={`status-pill status-pill--${
+                status === "Active" ? "green" : status === "Completing Soon" ? "amber" : "blue"
+              }`} style={{ fontSize: "0.65rem" }}>{status}</span>
+            </div>
+            <div style={{ display: "flex", gap: "1rem", alignItems: "center", marginTop: "0.5rem" }}>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: "1.4rem", fontWeight: 800, color: "var(--brand-accent)" }}>{pct}%</div>
+                <div style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>{remainLabel}</div>
+              </div>
+              <div style={{ flex: 2 }}>
+                <div className="att-progress-wrap" style={{ height: "8px" }}>
+                  <div className="att-progress-bar" style={{ width: `${pct}%` }} />
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.65rem", color: "var(--text-muted)", marginTop: "0.25rem" }}>
+                  <span>{userProfile.internshipStartDate}</span>
+                  <span>{userProfile.internshipEndDate}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <div className="dashboard-grid">
         {/* ── Attendance widget (Shared Component) ── */}
@@ -126,16 +197,17 @@ export default function EmployeeDashboard() {
           )}
         </div>
 
-        {/* ── Upcoming meetings ─────────────── */}
+        {/* ── Today's meetings ─────────────── */}
         <div className="dashboard-card">
           <div className="card-header">
-            <h3 className="card-title">Upcoming Meetings</h3>
+            <h3 className="card-title">Today's Meetings</h3>
+            <span className="card-badge">{todayMeetings.length}</span>
           </div>
-          {meetings.length === 0 ? (
-            <div className="card-empty">No upcoming meetings.</div>
+          {todayMeetings.length === 0 ? (
+            <div className="card-empty">No more meetings today.</div>
           ) : (
             <div className="meetings-list">
-              {meetings.slice(0, 4).map(m => (
+              {todayMeetings.slice(0, 4).map(m => (
                 <div key={m.id} className="meeting-row">
                   <div className="meeting-dot" />
                   <div className="meeting-info">

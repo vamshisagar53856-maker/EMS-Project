@@ -18,7 +18,6 @@ import {
   updateDoc,
   deleteDoc,
   getDocs,
-  setDoc,
   serverTimestamp,
 } from "firebase/firestore";
 import { db } from "../firebase/config.js";
@@ -159,7 +158,7 @@ export function useShifts() {
 }
 
 /**
- * useEmployeeShift — get the current shift assigned to a specific employee.
+ * useEmployeeShift — get the current APPROVED shift assigned to a specific employee.
  */
 export function useEmployeeShift(userId) {
   const [data, setData] = useState(null);
@@ -172,11 +171,22 @@ export function useEmployeeShift(userId) {
       return;
     }
 
-    // shiftAssignments/{userId} is a single doc with shiftId
+    // We look for an APPROVED shift assignment for this user
+    const q = query(
+      collection(db, "shiftAssignments"),
+      where("userId", "==", userId),
+      where("status", "==", "APPROVED"),
+    );
+
     const unsub = onSnapshot(
-      doc(db, "shiftAssignments", userId),
+      q,
       (snap) => {
-        setData(snap.exists() ? { id: snap.id, ...snap.data() } : null);
+        if (!snap.empty) {
+          const doc = snap.docs[0];
+          setData({ id: doc.id, ...doc.data() });
+        } else {
+          setData(null);
+        }
         setLoading(false);
       },
       (err) => {
@@ -209,6 +219,30 @@ export function useAllShiftAssignments() {
         setLoading(false);
       },
     );
+    return unsub;
+  }, []);
+
+  return { data, loading };
+}
+
+/**
+ * usePendingShiftRequests — listener for PENDING_ADMIN requests.
+ */
+export function usePendingShiftRequests() {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const q = query(
+      collection(db, "shiftAssignments"),
+      where("status", "==", "PENDING_ADMIN"),
+      orderBy("createdAt", "desc"),
+    );
+
+    const unsub = onSnapshot(q, (snap) => {
+      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setLoading(false);
+    });
     return unsub;
   }, []);
 
@@ -256,31 +290,56 @@ export async function deleteShift(shiftId) {
 
 /**
  * assignShift — assign a shift to an employee.
- * Uses setDoc with userId as doc ID so each employee has one assignment.
+ * status: PENDING_ADMIN | APPROVED | REJECTED
  */
-export async function assignShift({ userId, shiftId, shiftName, assignedBy }) {
-  await setDoc(doc(db, "shiftAssignments", userId), {
+export async function assignShift({
+  userId,
+  employeeId,
+  employeeName,
+  shiftId,
+  shiftName,
+  shiftStart,
+  shiftEnd,
+  assignedBy,
+  assignedByRole,
+  teamLeadId,
+  status = "PENDING_ADMIN",
+}) {
+  // We use a unique ID for each assignment request/record now to support workflow
+  // but we should ensure only one ACTIVE shift exists per user if needed.
+  // For simplicity and matching user req, we'll use a new doc for each assignment attempt.
+  await addDoc(collection(db, "shiftAssignments"), {
     userId,
+    employeeId: employeeId || "",
+    employeeName: employeeName || "",
     shiftId,
     shiftName,
+    shiftStart: shiftStart || "",
+    shiftEnd: shiftEnd || "",
     assignedBy,
-    assignedAt: serverTimestamp(),
+    assignedByRole: assignedByRole || "",
+    teamLeadId: teamLeadId || null,
+    status,
+    createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
 }
 
-export async function removeShiftAssignment(userId) {
-  await setDoc(
-    doc(db, "shiftAssignments", userId),
-    {
-      shiftId: null,
-      shiftName: null,
-      assignedBy: null,
-      assignedAt: null,
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true },
-  );
+/**
+ * reviewShiftAssignment — Admin action to approve/reject.
+ */
+export async function reviewShiftAssignment(assignmentId, status, reviewedBy) {
+  const ref = doc(db, "shiftAssignments", assignmentId);
+  await updateDoc(ref, {
+    status,
+    reviewedBy,
+    reviewedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function removeShiftAssignment(assignmentId) {
+  await deleteDoc(doc(db, "shiftAssignments", assignmentId));
 }
 
 // ────────────────────────────────────────────────────────────

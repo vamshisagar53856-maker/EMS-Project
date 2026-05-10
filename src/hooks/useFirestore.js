@@ -13,7 +13,7 @@
 //      top level) so it doesn't become a stale closure dep.
 // ============================================================
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import {
   collection,
   doc,
@@ -26,7 +26,6 @@ import {
   getDoc,
   addDoc,
   updateDoc,
-  setDoc,
   serverTimestamp,
   Timestamp,
   increment,
@@ -396,7 +395,16 @@ export async function checkIn(
   mode = "office",
   shiftStartTime = "09:00",
 ) {
+  const userId = userProfile?.uid || userProfile?.id;
+  if (!userId) {
+    throw new Error("Validation Error: Missing user identifier.");
+  }
+
   const today = getTodayStr();
+  if (!today) {
+    throw new Error("Validation Error: Invalid date.");
+  }
+
   const now = Timestamp.now();
 
   // Weekend check
@@ -409,7 +417,7 @@ export async function checkIn(
   const existing = await getDocs(
     query(
       collection(db, "attendance"),
-      where("userId", "==", userProfile.uid),
+      where("userId", "==", userId),
       where("date", "==", today),
     ),
   );
@@ -428,7 +436,7 @@ export async function checkIn(
   const lateByMins = isLate ? Math.floor((checkInDate - threshold) / 60000) : 0;
 
   await addDoc(collection(db, "attendance"), {
-    userId: userProfile.uid,
+    userId: userId,
     employeeId: userProfile.employeeId || "",
     displayName: userProfile.displayName || "",
     department: userProfile.department || "",
@@ -748,6 +756,20 @@ export function useAllMeetings() {
   return { data, loading };
 }
 
+/**
+ * calculateEndTime — adds duration (mins) to HH:mm start time.
+ * returns "HH:mm"
+ */
+export function calculateEndTime(startTime, durationMins) {
+  if (!startTime) return "";
+  if (!durationMins) return startTime;
+  const [h, m] = startTime.split(":").map(Number);
+  const d = new Date();
+  d.setHours(h, m, 0, 0);
+  d.setMinutes(d.getMinutes() + parseInt(durationMins, 10));
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
 export async function scheduleMeeting({
   title,
   agenda,
@@ -755,9 +777,11 @@ export async function scheduleMeeting({
   scheduledByName,
   date,
   time,
+  duration = 60,
   meetLink,
   audience,
 }) {
+  const endTime = calculateEndTime(time, duration);
   await addDoc(collection(db, "meetings"), {
     title,
     agenda: agenda || "",
@@ -765,6 +789,8 @@ export async function scheduleMeeting({
     scheduledByName,
     date,
     time,
+    duration: parseInt(duration, 10),
+    endTime,
     meetLink: meetLink || "",
     audience: audience || "all",
     status: "upcoming",
@@ -956,7 +982,7 @@ export function useTeamLeaveRequests(leadId) {
 
     const q = query(
       collection(db, "leaveRequests"),
-      where("teamId", "==", leadId),
+      where("teamLeadId", "==", leadId),
       where("status", "==", "pending_lead"),
       orderBy("createdAt", "desc"),
     );
@@ -970,6 +996,67 @@ export function useTeamLeaveRequests(leadId) {
   }, [leadId]);
 
   return { data, loading };
+}
+
+/** All leave requests for a team (not just pending) */
+export function useTeamLeaves(leadId) {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!leadId) {
+      setData([]);
+      setLoading(false);
+      return;
+    }
+
+    const q = query(
+      collection(db, "leaveRequests"),
+      where("teamLeadId", "==", leadId),
+      orderBy("createdAt", "desc"),
+    );
+
+    const unsub = onSnapshot(q, (snap) => {
+      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setLoading(false);
+    });
+
+    return unsub;
+  }, [leadId]);
+
+  return { data, loading };
+}
+
+/** 
+ * Centralized logic to determine the initial status of a leave request
+ */
+export function getInitialLeaveStatus(user) {
+  const role = (user?.role || "").toLowerCase();
+  const leadId = user?.teamLeadId || user?.teamId || "";
+
+  console.log("[LeaveRouting] Validating status for:", {
+    role,
+    teamLeadId: user?.teamLeadId,
+    teamId: user?.teamId,
+    leadId,
+  });
+
+  if (role === "admin") {
+    return "approved";
+  }
+
+  if (role === "lead" || role === "team_lead") {
+    console.log("[LeaveRouting] Result: PENDING_ADMIN (is Lead)");
+    return "pending_admin";
+  }
+
+  if (!leadId || leadId === "" || leadId === "null" || leadId === "undefined") {
+    console.log("[LeaveRouting] Result: PENDING_ADMIN (no Team Lead)");
+    return "pending_admin";
+  }
+
+  console.log("[LeaveRouting] Result: PENDING_LEAD");
+  return "pending_lead";
 }
 
 export function useAllLeaveRequests() {
@@ -1001,12 +1088,26 @@ export async function submitLeaveRequest(
   const to = new Date(toDate);
   const totalDays = Math.ceil((to - from) / 86_400_000) + 1;
 
+  // 🔹 CENTRALIZED ROLE-BASED LEAVE ROUTING
+  const status = getInitialLeaveStatus(userProfile);
+
+  const teamLeadId = userProfile.teamLeadId || userProfile.teamId || null;
+
+  console.log("[LeaveSubmission] Creating request:", {
+    role: userProfile.role,
+    teamLeadId,
+    generatedStatus: status
+  });
+
   await addDoc(collection(db, "leaveRequests"), {
     userId: userProfile.uid,
     employeeId: userProfile.employeeId || "",
-    displayName: userProfile.displayName || "",
+    employeeName: userProfile.displayName || "", // user requested
+    displayName: userProfile.displayName || "", // compatibility
+    role: userProfile.role || "employee", // user requested
     department: userProfile.department || "",
-    teamId: userProfile.teamId || null,
+    teamId: teamLeadId, // compatibility
+    teamLeadId: teamLeadId, // user requested
     leaveType,
     fromDate,
     toDate,
@@ -1014,12 +1115,17 @@ export async function submitLeaveRequest(
     reason,
     handoverTo: handoverTo || null,
     handoverToName: handoverToName || "",
-    status: "pending_lead",
+    status,
     reviewedBy: null,
     reviewNote: "",
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
+
+  // If auto-approved (Admin), deduct balance immediately
+  if (status === "approved") {
+    await deductLeaveBalance(userProfile.uid, leaveType, totalDays);
+  }
 }
 
 export async function reviewLeaveRequest(

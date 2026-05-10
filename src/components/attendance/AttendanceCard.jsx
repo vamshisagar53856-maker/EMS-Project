@@ -11,7 +11,7 @@ import {
   useTodayHoliday,
   formatTime,
 } from "../../hooks/useFirestore";
-import { useEmployeeShift } from "../../hooks/useFirestoreExtensions";
+import { useEmployeeShift, useAllShiftAssignments } from "../../hooks/useFirestoreExtensions";
 import { useShiftValidation } from "../../hooks/useShiftValidation";
 
 // ── Helpers ───────────────────────────────────────────────
@@ -49,17 +49,41 @@ export default function AttendanceCard({ userId, userProfile }) {
 
   // ── Shift data ───────────────────────────────────────────
   const { data: shiftAssignment, loading: saLoad } = useEmployeeShift(userId);
+  
+  // Also check if there's a pending request
+  // We'll use useAllShiftAssignments and filter locally for simplicity in this component.
+  const { data: assignments, loading: assignmentsLoad } = useAllShiftAssignments();
+  const pendingRequest = assignments.find(a => a.userId === userId && a.status === 'PENDING_ADMIN');
+
   const { data: shiftDoc, loading: sdLoad } = useDocument(
     "shifts",
     shiftAssignment?.shiftId || null,
   );
 
-  const shiftStartTime = shiftDoc?.startTime || "09:00";
-  const shiftEndTime = shiftDoc?.endTime || "18:00";
-  const shiftName = shiftDoc?.name || shiftAssignment?.shiftName || null;
-  const shiftType = shiftDoc?.type || "custom";
+  const isAdmin = userProfile?.role === "admin";
+  const hasApprovedShift = shiftAssignment && shiftAssignment.status === "APPROVED";
+
+  let useDefaultShift = false;
+  let shiftStartTime = "09:00";
+  let shiftEndTime = "18:00";
+  let shiftName = "Assigned Shift";
+  let shiftType = "morning";
+
+  if (!hasApprovedShift) {
+    useDefaultShift = true;
+    shiftStartTime = "10:00";
+    shiftEndTime = "18:00";
+    shiftName = isAdmin ? "Admin Working Hours" : "Default Shift";
+    shiftType = "morning";
+  } else {
+    shiftStartTime = shiftDoc?.startTime || "09:00";
+    shiftEndTime = shiftDoc?.endTime || "18:00";
+    shiftName = shiftDoc?.name || shiftAssignment?.shiftName || "Assigned Shift";
+    shiftType = shiftDoc?.type || "custom";
+  }
+
   const shiftDuration = shiftHours(shiftStartTime, shiftEndTime);
-  const shiftLoading = saLoad || sdLoad;
+  const shiftLoading = saLoad || sdLoad || assignmentsLoad;
 
   // ── Local state ──────────────────────────────────────────
   const [mode, setMode] = useState("office");
@@ -119,8 +143,10 @@ export default function AttendanceCard({ userId, userProfile }) {
       setAttErr("Your account is currently inactive. Please contact admin.");
       return;
     }
-    if (!shiftStatus.isWithinWindow) {
-      setAttErr("Attendance available only during your assigned shift.");
+    if (!isAdmin && !shiftStatus.isWithinWindow) {
+      setAttErr(useDefaultShift 
+        ? "Attendance available only during default shift hours (10:00 AM - 6:00 PM)." 
+        : "Attendance available only during your assigned shift.");
       return;
     }
     if (isOnLeave) {
@@ -139,7 +165,8 @@ export default function AttendanceCard({ userId, userProfile }) {
     try {
       await checkIn(userProfile, mode, shiftStartTime);
     } catch (err) {
-      setAttErr(err.message);
+      console.error("Check-in validation failed:", err.message);
+      // Silently handled as requested
     }
     setChecking(false);
   }
@@ -154,7 +181,7 @@ export default function AttendanceCard({ userId, userProfile }) {
     try {
       await checkOut(todayAtt.id, todayAtt.checkIn);
     } catch (err) {
-      setAttErr(err.message);
+      console.error("Check-out validation failed:", err.message);
     }
     setChecking(false);
   }
@@ -173,7 +200,7 @@ export default function AttendanceCard({ userId, userProfile }) {
     try {
       await startBreak(todayAtt.id, breakType);
     } catch (err) {
-      setAttErr(err.message);
+      console.error("Break start validation failed:", err.message);
     }
     setBreakStarting("");
   }
@@ -191,7 +218,7 @@ export default function AttendanceCard({ userId, userProfile }) {
     try {
       await endBreak(todayAtt.id);
     } catch (err) {
-      setAttErr(err.message);
+      console.error("Break end validation failed:", err.message);
     }
   }
 
@@ -241,24 +268,21 @@ export default function AttendanceCard({ userId, userProfile }) {
       </div>
 
       <div className="attendance-widget-content">
-        {attErr && (
-          <div className="form-error" style={{ marginBottom: "0.75rem" }}>
-            {attErr}
-          </div>
-        )}
+        {/* Validation handled silently; button disabled when unavailable */}
+
 
         {/* Shift Info Banner */}
         <div className="shift-info-banner compact-banner">
           <span className="banner-icon">
-            {shiftName ? SHIFT_TYPE_ICON[shiftType] || "⚙️" : "⚠️"}
+            {SHIFT_TYPE_ICON[shiftType] || "⚙️"}
           </span>
           <div className="banner-content">
             <span className="banner-title">
-              {shiftName || "No Shift Assigned"}
+              {shiftName}
+              {pendingRequest && !hasApprovedShift && " (Pending Request)"}
             </span>
             <span className="banner-subtitle">
-              {fmt12(shiftStartTime)} → {fmt12(shiftEndTime)}
-              &nbsp;·&nbsp;{shiftDuration}h
+              {fmt12(shiftStartTime)} → {fmt12(shiftEndTime)} · {shiftDuration}h
             </span>
           </div>
           {todayAtt?.checkIn && shiftThreshold && (
@@ -404,7 +428,7 @@ export default function AttendanceCard({ userId, userProfile }) {
                   isOnLeave ||
                   isHoliday ||
                   isWeekend ||
-                  !shiftStatus.isDuringShift;
+                  (!isAdmin && !shiftStatus.isDuringShift);
                 return (
                   <button
                     key={key}
@@ -458,7 +482,7 @@ export default function AttendanceCard({ userId, userProfile }) {
                 isHoliday ||
                 isWeekend ||
                 shiftLoading ||
-                !shiftStatus.isWithinWindow ||
+                (!isAdmin && !shiftStatus.isWithinWindow) ||
                 userProfile?.isActive === false
               }
               title={
@@ -470,8 +494,10 @@ export default function AttendanceCard({ userId, userProfile }) {
                       ? "Today is a holiday"
                       : shiftLoading
                         ? "Loading shift..."
-                        : !shiftStatus.isWithinWindow
-                          ? "Available only during assigned shift."
+                        : (!isAdmin && !shiftStatus.isWithinWindow)
+                          ? shiftStatus.isBeforeStart 
+                            ? "Check-in window has not opened yet." 
+                            : "Shift window has passed."
                           : `Check in starts at ${fmt12(shiftStartTime)}`
               }
             >
@@ -488,7 +514,7 @@ export default function AttendanceCard({ userId, userProfile }) {
               disabled={
                 checking ||
                 !!activeBreak ||
-                !shiftStatus.isDuringShift ||
+                (!isAdmin && !shiftStatus.isDuringShift) ||
                 userProfile?.isActive === false
               }
               title={
@@ -496,7 +522,7 @@ export default function AttendanceCard({ userId, userProfile }) {
                   ? "Account inactive"
                   : activeBreak
                     ? "End break first"
-                    : !shiftStatus.isDuringShift
+                    : (!isAdmin && !shiftStatus.isDuringShift)
                       ? "Available only during shift hours"
                       : `Shift ends at ${fmt12(shiftEndTime)}`
               }

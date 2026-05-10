@@ -11,7 +11,12 @@ import {
   MetricCard,
   WeeklyAttendanceChart,
   DepartmentBreakdownChart,
+  ShiftDistributionChart,
+  AttendanceTrendChart,
+  WorkforceBreakdown,
+  LeaveSummaryWidget,
 } from "../../components/analytics/AnalyticsWidgets";
+import { useShifts, useAllShiftAssignments } from "../../hooks/useFirestoreExtensions";
 
 const DEPARTMENTS = [
   "Engineering",
@@ -52,6 +57,8 @@ export default function AdminAnalytics() {
 
   const { data: users, loading: usersLoading } = useAllUsers();
   const { data: leaveRequests, loading: leaveLoading } = useAllLeaveRequests();
+  const { data: shifts, loading: shiftsLoading } = useShifts();
+  const { data: shiftAssignments, loading: assignmentsLoading } = useAllShiftAssignments();
   const { data: attendance, loading: attendanceLoading } =
     useAllMonthlyAttendance(year, month);
 
@@ -173,7 +180,37 @@ export default function AdminAnalytics() {
     return `${Math.round((approved / leaveRequests.length) * 100)}%`;
   }, [leaveRequests]);
 
-  const loading = usersLoading || leaveLoading || attendanceLoading;
+  const shiftDistribution = useMemo(() => {
+    return shifts.map(s => ({
+      name: s.name,
+      value: shiftAssignments.filter(a => a.shiftId === s.id).length
+    })).filter(s => s.value > 0);
+  }, [shifts, shiftAssignments]);
+
+  const workforceStats = useMemo(() => {
+    const total = activeEmployees.length;
+    const active = attendance.filter(a => a.date === formatDateKey(today) && (a.status === "present" || a.mode === "remote")).length;
+    const leave = leaveRequests.filter(r => r.status === "approved" && r.fromDate <= formatDateKey(today) && r.toDate >= formatDateKey(today)).length;
+    const remote = attendance.filter(a => a.date === formatDateKey(today) && a.mode === "remote").length;
+    return { total, active, leave, remote };
+  }, [activeEmployees, attendance, leaveRequests, today]);
+
+  const leaveSummaryData = useMemo(() => {
+    const types = ["Sick", "Casual", "Emergency", "Other"];
+    const colors = ["#F87171", "#3B82F6", "#FBBF24", "#6B7280"];
+    return types.map((type, i) => {
+      const count = leaveRequests.filter(r => r.leaveType === type).length;
+      const total = leaveRequests.length || 1;
+      return {
+        type,
+        count,
+        percentage: (count / total) * 100,
+        color: colors[i]
+      };
+    });
+  }, [leaveRequests]);
+
+  const loading = usersLoading || leaveLoading || attendanceLoading || shiftsLoading || assignmentsLoading;
 
   return (
     <Layout navItems={ADMIN_NAV} panelLabel="Admin Panel">
@@ -186,30 +223,38 @@ export default function AdminAnalytics() {
         </div>
       </div>
 
-      <div className="summary-grid">
+      <div className="summary-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", marginBottom: "1.25rem" }}>
         <MetricCard
-          title="Avg Check-in Time"
-          value={avgCheckInTime}
-          subtitle="Based on recent attendance records"
+          title="Active Employees"
+          value={activeEmployees.length}
           loading={loading}
         />
         <MetricCard
-          title="Avg Work Hours/Day"
+          title="Avg Work Hours"
           value={avgWorkHours}
-          subtitle="Average hours from active check-ins"
           loading={loading}
         />
         <MetricCard
-          title="Leave Approval Rate"
+          title="Check-in Avg"
+          value={avgCheckInTime}
+          loading={loading}
+        />
+        <MetricCard
+          title="Leave Approval"
           value={leaveApprovalRate}
-          subtitle="Approved leave requests out of total requests"
           loading={loading}
         />
       </div>
 
-      <div className="analytics-grid">
-        <WeeklyAttendanceChart data={weeklyData} loading={loading} />
+      <div className="analytics-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(400px, 1fr))", gap: "1.25rem", marginBottom: "1.25rem" }}>
+        <AttendanceTrendChart data={weeklyData} loading={loading} />
+        <ShiftDistributionChart data={shiftDistribution} loading={loading} />
+      </div>
+
+      <div className="analytics-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "1.25rem" }}>
+        <WorkforceBreakdown stats={workforceStats} loading={loading} />
         <DepartmentBreakdownChart data={deptData} loading={loading} />
+        <LeaveSummaryWidget data={leaveSummaryData} loading={loading} />
       </div>
     </Layout>
   );

@@ -99,7 +99,7 @@ export default function LoginPage() {
   />
 </div>
           <h1 className="login-brand-name">Samriddhi Anveshana</h1>
-          <p className="login-brand-tagline">HR Management System</p>
+          <p className="login-brand-tagline">EMS</p>
           <div className="login-brand-features">
             {[
               { icon: "🏢", text: "Unified workforce management"  },

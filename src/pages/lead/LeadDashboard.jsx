@@ -2,9 +2,9 @@
 import React from "react";
 import { useAuth } from "../../context/AuthContext";
 import {
-  useTodayAttendance,
   useUpcomingMeetings,
   formatTime,
+  getTodayStr,
 } from "../../hooks/useFirestore";
 import { useLeadData } from "../../context/LeadContext";
 import { LEAD_NAV } from "../../utils/navigation";
@@ -19,7 +19,7 @@ function calcHours(from, to) {
 // ════════════════════════════════════════════════════════════
 export default function LeadDashboard() {
   const { userProfile } = useAuth();
-  const uid = userProfile?.uid;
+  const uid = userProfile?.uid || userProfile?.id;
 
 
   // ── Team & Other Data (from LeadContext) ────────────────
@@ -31,6 +31,20 @@ export default function LeadDashboard() {
   } = useLeadData();
 
   const { data: meetings } = useUpcomingMeetings();
+  const todayStrISO = getTodayStr();
+  const todayMeetings = meetings
+    .filter(m => m.date === todayStrISO && (new Date(`${m.date}T${m.endTime || m.time}`) >= new Date()))
+    .sort((a, b) => a.time.localeCompare(b.time));
+
+  const {
+    allLeaves,
+  } = useLeadData();
+
+  const teamOnLeave = allLeaves.filter(r => 
+    r.status === 'approved' && r.fromDate <= todayStrISO && r.toDate >= todayStrISO
+  ).length;
+
+  const pendingApprovals = allLeaves.filter(r => r.status === 'pending_lead').length;
 
   // ── Team Stats ───────────────────────────────────────────
   const memberIds = new Set(members.map((m) => m.uid));
@@ -62,7 +76,7 @@ export default function LeadDashboard() {
       </div>
 
       {/* ── KPI row ─────────────────────────── */}
-      <div className="kpi-grid kpi-grid--3">
+      <div className="kpi-grid">
         <div className="kpi-card kpi-card--blue">
           <div className="kpi-icon">📅</div>
           <div className="kpi-body">
@@ -85,6 +99,22 @@ export default function LeadDashboard() {
             <span className="kpi-value">{pendingTasks}</span>
             <span className="kpi-label">Team Pending Tasks</span>
             <span className="kpi-sub">{completedTasks} completed</span>
+          </div>
+        </div>
+        <div className="kpi-card kpi-card--purple">
+          <div className="kpi-icon">⏳</div>
+          <div className="kpi-body">
+            <span className="kpi-value">{pendingApprovals}</span>
+            <span className="kpi-label">Pending Leaves</span>
+            <span className="kpi-sub">Awaiting review</span>
+          </div>
+        </div>
+        <div className="kpi-card kpi-card--blue">
+          <div className="kpi-icon">🌴</div>
+          <div className="kpi-body">
+            <span className="kpi-value">{teamOnLeave}</span>
+            <span className="kpi-label">Team on Leave</span>
+            <span className="kpi-sub">Today</span>
           </div>
         </div>
       </div>
@@ -238,16 +268,17 @@ export default function LeadDashboard() {
           )}
         </div>
 
-        {/* ── Upcoming meetings ─────────────── */}
+        {/* ── Today's meetings ─────────────── */}
         <div className="dashboard-card">
           <div className="card-header">
-            <h3 className="card-title">Upcoming Meetings</h3>
+            <h3 className="card-title">Today's Meetings</h3>
+            <span className="card-badge">{todayMeetings.length}</span>
           </div>
-          {meetings.length === 0 ? (
-            <div className="card-empty">No upcoming meetings.</div>
+          {todayMeetings.length === 0 ? (
+            <div className="card-empty">No more meetings today.</div>
           ) : (
             <div className="meetings-list">
-              {meetings.slice(0, 4).map((m) => (
+              {todayMeetings.slice(0, 4).map((m) => (
                 <div key={m.id} className="meeting-row">
                   <div className="meeting-dot" />
                   <div className="meeting-info">

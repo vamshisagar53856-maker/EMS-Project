@@ -10,7 +10,7 @@ import {
 } from "../../hooks/useFirestore";
 import {
   MetricCard,
-  WeeklyAttendanceChart,
+  AttendanceTrendChart,
   TeamStatusSummary,
 } from "../../components/analytics/AnalyticsWidgets";
 
@@ -192,29 +192,26 @@ export default function LeadAnalytics() {
         </div>
       </div>
 
-      <div className="summary-grid">
+      <div className="summary-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", marginBottom: "1.25rem" }}>
         <MetricCard
-          title="Avg Check-in Time"
+          title="Team Check-in Avg"
           value={avgCheckInTime}
-          subtitle="Based on your team’s recent attendance"
           loading={loading}
         />
         <MetricCard
-          title="Avg Work Hours/Day"
+          title="Avg Work Hours"
           value={avgWorkHours}
-          subtitle="Team average from active check-ins"
           loading={loading}
         />
         <MetricCard
-          title="Leave Approval Rate"
+          title="Leave Approval"
           value={leaveApprovalRate}
-          subtitle="Team leave approvals across requests"
           loading={loading}
         />
       </div>
 
-      <div className="analytics-grid">
-        <WeeklyAttendanceChart data={weeklyData} loading={loading} />
+      <div className="analytics-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(400px, 1fr))", gap: "1.25rem" }}>
+        <AttendanceTrendChart data={weeklyData} loading={loading} />
         <TeamStatusSummary counts={statusCounts} loading={loading} />
       </div>
     </Layout>

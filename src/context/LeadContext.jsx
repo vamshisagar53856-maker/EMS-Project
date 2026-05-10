@@ -5,6 +5,7 @@ import {
   useAllTodayAttendance,
   useTeamTasks,
   useTeamLeaveRequests,
+  useTeamLeaves,
   useAnnouncements,
 } from "../hooks/useFirestore";
 
@@ -25,6 +26,7 @@ export function LeadProvider({ children }) {
   const attendanceData = useAllTodayAttendance();
   const tasksData = useTeamTasks(uid);
   const leavesData = useTeamLeaveRequests(uid);
+  const allLeavesData = useTeamLeaves(uid);
   const announcementsData = useAnnouncements("all");
 
   const value = {
@@ -36,6 +38,8 @@ export function LeadProvider({ children }) {
     tasksLoading: tasksData.loading,
     leaves: leavesData.data,
     leavesLoading: leavesData.loading,
+    allLeaves: allLeavesData.data,
+    allLeavesLoading: allLeavesData.loading,
     announcements: announcementsData.data,
     announcementsLoading: announcementsData.loading,
     // Helper to refresh data if needed (though onSnapshot handles this)
