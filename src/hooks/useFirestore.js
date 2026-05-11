@@ -140,14 +140,27 @@ export function useTodayAttendance(userId) {
       collection(db, "attendance"),
       where("userId", "==", userId),
       where("date", "==", today),
+      orderBy("checkIn", "desc"),
+      limit(10),
     );
 
     const unsub = onSnapshot(
       q,
       (snap) => {
-        setData(
-          snap.empty ? null : { id: snap.docs[0].id, ...snap.docs[0].data() },
-        );
+        if (snap.empty) {
+          setData(null);
+        } else {
+          const records = snap.docs.map((doc) => ({
+            id: doc.id,
+            ...doc.data(),
+          }));
+          const checkedOutRecord = records.find((r) => !!r.checkOut);
+          if (checkedOutRecord) {
+            setData(checkedOutRecord);
+          } else {
+            setData(records[0]);
+          }
+        }
         setLoading(false);
         setError(null);
       },
@@ -1027,7 +1040,7 @@ export function useTeamLeaves(leadId) {
   return { data, loading };
 }
 
-/** 
+/**
  * Centralized logic to determine the initial status of a leave request
  */
 export function getInitialLeaveStatus(user) {
@@ -1096,7 +1109,7 @@ export async function submitLeaveRequest(
   console.log("[LeaveSubmission] Creating request:", {
     role: userProfile.role,
     teamLeadId,
-    generatedStatus: status
+    generatedStatus: status,
   });
 
   await addDoc(collection(db, "leaveRequests"), {

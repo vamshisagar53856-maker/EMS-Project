@@ -62,7 +62,9 @@ function isMeetingExpired(date, endTime, time) {
 
 function getMeetingStatus(date, startTime, endTime, now = new Date()) {
   const start = new Date(`${date}T${startTime}`);
-  const end = endTime ? new Date(`${date}T${endTime}`) : new Date(start.getTime() + 3600000);
+  const end = endTime
+    ? new Date(`${date}T${endTime}`)
+    : new Date(start.getTime() + 3600000);
   if (now < start) return "upcoming";
   if (now <= end) return "live";
   return "expired";
@@ -223,12 +225,20 @@ export default function LeadMeetings() {
   const isInThisMeeting = (id) =>
     userProfile?.inMeeting && userProfile?.currentMeetingId === id;
 
+  // Upcoming: only TODAY's non-expired meetings
   const upcomingMeetings = meetings
-    .filter((m) => m.date === today && !isMeetingExpired(m.date, m.endTime, m.time))
+    .filter(
+      (m) => m.date === today && !isMeetingExpired(m.date, m.endTime, m.time),
+    )
     .sort((a, b) => a.time.localeCompare(b.time));
-  const completedMeetings = meetings.filter((m) =>
-    isMeetingExpired(m.date, m.endTime, m.time),
-  );
+
+  // Completed: only TODAY's expired meetings
+  const completedMeetings = meetings
+    .filter(
+      (m) => m.date === today && isMeetingExpired(m.date, m.endTime, m.time),
+    )
+    .sort((a, b) => a.time.localeCompare(b.time));
+
   const displayedMeetings =
     listTab === "upcoming" ? upcomingMeetings : completedMeetings;
 
@@ -458,7 +468,7 @@ export default function LeadMeetings() {
           ) : (
             <div className="meetings-full-list">
               {displayedMeetings.map((m) => {
-                const expired = isMeetingExpired(m.date, m.time);
+                const expired = isMeetingExpired(m.date, m.endTime, m.time);
                 return (
                   <div
                     key={m.id}
@@ -504,9 +514,18 @@ export default function LeadMeetings() {
                     )}
                     <div className="meeting-card-actions">
                       {(() => {
-                        const status = getMeetingStatus(m.date, m.time, m.endTime, now);
+                        const status = getMeetingStatus(
+                          m.date,
+                          m.time,
+                          m.endTime,
+                          now,
+                        );
                         if (status === "expired") {
-                          return <span className="meeting-link-expired">🔒 Meeting Ended</span>;
+                          return (
+                            <span className="meeting-link-expired">
+                              🔒 Meeting Ended
+                            </span>
+                          );
                         }
                         if (isInThisMeeting(m.id)) {
                           return (
@@ -515,7 +534,10 @@ export default function LeadMeetings() {
                                 <span className="meeting-active-pulse" />
                                 You're in this meeting
                               </span>
-                              <button className="btn-leave-meeting" onClick={handleLeave}>
+                              <button
+                                className="btn-leave-meeting"
+                                onClick={handleLeave}
+                              >
                                 Leave Meeting
                               </button>
                             </div>
@@ -523,27 +545,38 @@ export default function LeadMeetings() {
                         }
                         if (status === "upcoming") {
                           return (
-                            <button className="btn-join-meeting" disabled style={{ opacity: 0.7 }}>
+                            <button
+                              className="btn-join-meeting"
+                              disabled
+                              style={{ opacity: 0.7 }}
+                            >
                               Starts at {m.time}
                             </button>
                           );
                         }
                         // LIVE
-                        return (
-                          m.meetLink ? (
-                            <button
-                              className="btn-join-meeting"
-                              onClick={() => handleJoin(m)}
-                              disabled={joining[m.id] || userProfile?.inMeeting}
-                              title={userProfile?.inMeeting ? "You're already in another meeting" : ""}
-                            >
-                              {joining[m.id] ? "Joining…" : "Join Meeting →"}
-                            </button>
-                          ) : (
-                            <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
-                              No meeting link
-                            </span>
-                          )
+                        return m.meetLink ? (
+                          <button
+                            className="btn-join-meeting"
+                            onClick={() => handleJoin(m)}
+                            disabled={joining[m.id] || userProfile?.inMeeting}
+                            title={
+                              userProfile?.inMeeting
+                                ? "You're already in another meeting"
+                                : ""
+                            }
+                          >
+                            {joining[m.id] ? "Joining…" : "Join Meeting →"}
+                          </button>
+                        ) : (
+                          <span
+                            style={{
+                              fontSize: "0.8rem",
+                              color: "var(--text-muted)",
+                            }}
+                          >
+                            No meeting link
+                          </span>
                         );
                       })()}
                     </div>
