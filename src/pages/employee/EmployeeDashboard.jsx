@@ -12,6 +12,36 @@ import {
 import { EMPLOYEE_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 import AttendanceCard from "../../components/attendance/AttendanceCard";
+import { useMeeting } from "../../context/MeetingContext";
+
+function KpiCard({ label, value, sub, icon, color, onClick, loading }) {
+  if (loading) {
+    return (
+      <div className={`kpi-card kpi-card--${color}`}>
+        <div className="skeleton skeleton-icon" />
+        <div className="kpi-body" style={{ width: "100%" }}>
+          <div className="skeleton skeleton-text" style={{ height: "24px", width: "40%" }} />
+          <div className="skeleton skeleton-title" style={{ width: "60%" }} />
+          <div className="skeleton skeleton-text" style={{ width: "80%" }} />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`kpi-card kpi-card--${color} ${onClick ? "kpi-card--clickable" : ""}`}
+      onClick={onClick}
+    >
+      <div className="kpi-icon" style={{ fontSize: "24px" }}>{icon}</div>
+      <div className="kpi-body">
+        <span className="kpi-value">{value}</span>
+        <span className="kpi-label">{label}</span>
+        <span className="kpi-sub">{sub}</span>
+      </div>
+    </div>
+  );
+}
 
 
 function countWorkDays(year, month) {
@@ -34,17 +64,26 @@ export default function EmployeeDashboard() {
   const { userProfile } = useAuth();
   const uid = userProfile?.uid || userProfile?.id;
 
-  const { data: tasks }                       = useMyTasks(uid);
-  const { data: meetings }                    = useUpcomingMeetings();
+  const { data: tasks, loading: tasksLoading } = useMyTasks(uid);
+  const meeting = useMeeting();
+  
   const todayStrISO = getTodayStr();
-  const todayMeetings = meetings
-    .filter(m => m.date === todayStrISO && (new Date(`${m.date}T${m.endTime || m.time}`) >= new Date()))
-    .sort((a, b) => a.time.localeCompare(b.time));
 
-  const { data: announcements }               = useAnnouncements("all");
+  const todayMeetings = React.useMemo(() => {
+    const nowTime = new Date().getTime();
+    return (meeting.todayMeetings || [])
+      .filter((m) => {
+        if (m.date !== todayStrISO) return false;
+        const meetTime = new Date(`${m.date}T${m.endTime || m.time}`).getTime();
+        return meetTime >= nowTime;
+      })
+      .sort((a, b) => a.time.localeCompare(b.time));
+  }, [meeting.todayMeetings, todayStrISO]);
+
+  const { data: announcements = [], loading: announcementsLoading } = useAnnouncements("all");
 
   const now = new Date();
-  const { data: monthAtt } = useMonthlyAttendance(uid, now.getFullYear(), now.getMonth() + 1);
+  const { data: monthAtt = [], loading: monthAttLoading } = useMonthlyAttendance(uid, now.getFullYear(), now.getMonth() + 1);
 
   // ── Monthly stats ────────────────────────────────────────
   const presentDays = monthAtt.filter(a => a.status === "present").length;
@@ -58,7 +97,7 @@ export default function EmployeeDashboard() {
     weekday: "long", day: "numeric", month: "long", year: "numeric",
   });
 
-  const { data: myLeaves } = useMyLeaveRequests(uid);
+  const { data: myLeaves = [], loading: myLeavesLoading } = useMyLeaveRequests(uid);
   const pendingLeavesCount = myLeaves.filter(r => r.status === "pending_lead" || r.status === "pending_admin").length;
   
   const balance = userProfile?.leaveBalance || {};
@@ -78,46 +117,46 @@ export default function EmployeeDashboard() {
 
       {/* ── KPI row ─────────────────────────── */}
       <div className="kpi-grid">
-        <div className="kpi-card kpi-card--blue">
-          <div className="kpi-icon">📅</div>
-          <div className="kpi-body">
-            <span className="kpi-value">{presentDays}</span>
-            <span className="kpi-label">Days Present</span>
-            <span className="kpi-sub">This month</span>
-          </div>
-        </div>
-        <div className="kpi-card kpi-card--green">
-          <div className="kpi-icon">📈</div>
-          <div className="kpi-body">
-            <span className="kpi-value">{attendRate}%</span>
-            <span className="kpi-label">Attendance Rate</span>
-            <span className="kpi-sub">Month average</span>
-          </div>
-        </div>
-        <div className="kpi-card kpi-card--amber">
-          <div className="kpi-icon">✅</div>
-          <div className="kpi-body">
-            <span className="kpi-value">{pendingTasks}</span>
-            <span className="kpi-label">Pending Tasks</span>
-            <span className="kpi-sub">{completedTasks} completed</span>
-          </div>
-        </div>
-        <div className="kpi-card kpi-card--purple">
-          <div className="kpi-icon">🌴</div>
-          <div className="kpi-body">
-            <span className="kpi-value">{totalBalance}</span>
-            <span className="kpi-label">Leave Balance</span>
-            <span className="kpi-sub">Total days available</span>
-          </div>
-        </div>
-        <div className="kpi-card kpi-card--blue">
-          <div className="kpi-icon">⏳</div>
-          <div className="kpi-body">
-            <span className="kpi-value">{pendingLeavesCount}</span>
-            <span className="kpi-label">Pending Leaves</span>
-            <span className="kpi-sub">Awaiting approval</span>
-          </div>
-        </div>
+        <KpiCard
+          label="Days Present"
+          value={presentDays}
+          sub="This month"
+          icon="📅"
+          color="blue"
+          loading={monthAttLoading}
+        />
+        <KpiCard
+          label="Attendance Rate"
+          value={`${attendRate}%`}
+          sub="Month average"
+          icon="📈"
+          color="green"
+          loading={monthAttLoading}
+        />
+        <KpiCard
+          label="Pending Tasks"
+          value={pendingTasks}
+          sub={`${completedTasks} completed`}
+          icon="✅"
+          color="amber"
+          loading={tasksLoading}
+        />
+        <KpiCard
+          label="Leave Balance"
+          value={totalBalance}
+          sub="Total days available"
+          icon="🌴"
+          color="purple"
+          loading={false}
+        />
+        <KpiCard
+          label="Pending Leaves"
+          value={pendingLeavesCount}
+          sub="Awaiting approval"
+          icon="⏳"
+          color="blue"
+          loading={myLeavesLoading}
+        />
       </div>
 
       {/* ── Internship Progress (interns only) ─── */}
@@ -173,7 +212,18 @@ export default function EmployeeDashboard() {
             <h3 className="card-title">My Tasks</h3>
             <a href="/employee/tasks" className="card-link">View all →</a>
           </div>
-          {tasks.length === 0 ? (
+          {tasksLoading ? (
+            <div className="task-list">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="task-row" style={{ opacity: 0.5 }}>
+                  <div className="task-row-info" style={{ width: "100%" }}>
+                    <div className="skeleton skeleton-title" style={{ width: "60%", height: 14 }} />
+                    <div className="skeleton skeleton-text" style={{ width: "40%", height: 10 }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : tasks.length === 0 ? (
             <div className="card-empty">No tasks assigned.</div>
           ) : (
             <div className="task-list">
@@ -203,7 +253,19 @@ export default function EmployeeDashboard() {
             <h3 className="card-title">Today's Meetings</h3>
             <span className="card-badge">{todayMeetings.length}</span>
           </div>
-          {todayMeetings.length === 0 ? (
+          {meeting.todayMeetingsLoading ? (
+            <div className="meetings-list">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="meeting-row" style={{ opacity: 0.5 }}>
+                  <div className="skeleton skeleton-icon" style={{ width: 12, height: 12 }} />
+                  <div className="meeting-info" style={{ width: "100%" }}>
+                    <div className="skeleton skeleton-title" style={{ width: "40%", height: 14 }} />
+                    <div className="skeleton skeleton-text" style={{ width: "20%", height: 10 }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : todayMeetings.length === 0 ? (
             <div className="card-empty">No more meetings today.</div>
           ) : (
             <div className="meetings-list">
@@ -230,7 +292,19 @@ export default function EmployeeDashboard() {
           <div className="card-header">
             <h3 className="card-title">Announcements</h3>
           </div>
-          {announcements.length === 0 ? (
+          {announcementsLoading ? (
+            <div className="announcements-list">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="announcement-row" style={{ opacity: 0.5 }}>
+                  <div className="skeleton skeleton-icon" style={{ width: 8, height: 8 }} />
+                  <div className="announcement-content" style={{ width: "100%" }}>
+                    <div className="skeleton skeleton-title" style={{ width: "60%", height: 14 }} />
+                    <div className="skeleton skeleton-text" style={{ width: "80%", height: 10 }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : announcements.length === 0 ? (
             <div className="card-empty">No announcements.</div>
           ) : (
             <div className="announcements-list">

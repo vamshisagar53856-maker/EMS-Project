@@ -1,12 +1,10 @@
 // src/pages/lead/LeadDashboard.jsx
 import React from "react";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
-import {
-  useUpcomingMeetings,
-  formatTime,
-  getTodayStr,
-} from "../../hooks/useFirestore";
 import { useLeadData } from "../../context/LeadContext";
+import { useMeeting } from "../../context/MeetingContext";
+import { formatTime, getTodayStr, useAnnouncements } from "../../hooks/useFirestore";
 import { LEAD_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 import AttendanceCard from "../../components/attendance/AttendanceCard";
@@ -15,36 +13,79 @@ function calcHours(from, to) {
   return (to - from) / 3_600_000;
 }
 
+function KpiCard({ label, value, sub, icon, color, onClick, loading }) {
+  if (loading) {
+    return (
+      <div className={`kpi-card kpi-card--${color}`}>
+        <div className="skeleton skeleton-icon" />
+        <div className="kpi-body" style={{ width: "100%" }}>
+          <div className="skeleton skeleton-text" style={{ height: "24px", width: "40%" }} />
+          <div className="skeleton skeleton-title" style={{ width: "60%" }} />
+          <div className="skeleton skeleton-text" style={{ width: "80%" }} />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`kpi-card kpi-card--${color} ${onClick ? "kpi-card--clickable" : ""}`}
+      onClick={onClick}
+    >
+      <div className="kpi-icon" style={{ fontSize: "24px" }}>{icon}</div>
+      <div className="kpi-body">
+        <span className="kpi-value">{value}</span>
+        <span className="kpi-label">{label}</span>
+        <span className="kpi-sub">{sub}</span>
+      </div>
+    </div>
+  );
+}
 
 // ════════════════════════════════════════════════════════════
-export default function LeadDashboard() {
+const LeadDashboard = React.memo(function LeadDashboard() {
+  const navigate = useNavigate();
   const { userProfile } = useAuth();
   const uid = userProfile?.uid || userProfile?.id;
 
-
-  // ── Team & Other Data (from LeadContext) ────────────────
-  const { 
-    members, 
-    tasks, 
-    allAttendance, 
-    announcements,
-  } = useLeadData();
-
-  const { data: meetings } = useUpcomingMeetings();
-  const todayStrISO = getTodayStr();
-  const todayMeetings = meetings
-    .filter(m => m.date === todayStrISO && (new Date(`${m.date}T${m.endTime || m.time}`) >= new Date()))
-    .sort((a, b) => a.time.localeCompare(b.time));
-
   const {
-    allLeaves,
+    members,
+    membersLoading,
+    tasks,
+    tasksLoading,
+    allAttendance,
+    attLoading,
+    leaves = [],
+    leavesLoading,
   } = useLeadData();
+  const { data: announcements = [], loading: announcementsLoading } = useAnnouncements();
+  const meeting = useMeeting();
 
-  const teamOnLeave = allLeaves.filter(r => 
-    r.status === 'approved' && r.fromDate <= todayStrISO && r.toDate >= todayStrISO
+  const todayStrISO = getTodayStr();
+
+  const todayMeetings = React.useMemo(() => {
+    const nowTime = new Date().getTime();
+    return (meeting.todayMeetings || [])
+      .filter((m) => {
+        if (m.date !== todayStrISO) return false;
+        const meetTime = new Date(`${m.date}T${m.endTime || m.time}`).getTime();
+        return meetTime >= nowTime;
+      })
+      .sort((a, b) => a.time.localeCompare(b.time));
+  }, [meeting.todayMeetings, todayStrISO]);
+
+
+
+  const teamOnLeave = leaves.filter(
+    (r) =>
+      r.status === "approved" &&
+      r.fromDate <= todayStrISO &&
+      r.toDate >= todayStrISO,
   ).length;
 
-  const pendingApprovals = allLeaves.filter(r => r.status === 'pending_lead').length;
+  const pendingApprovals = leaves.filter(
+    (r) => r.status === "pending_lead",
+  ).length;
 
   // ── Team Stats ───────────────────────────────────────────
   const memberIds = new Set(members.map((m) => m.uid));
@@ -55,6 +96,19 @@ export default function LeadDashboard() {
 
   const pendingTasks = tasks.filter((t) => t.status !== "done").length;
   const completedTasks = tasks.filter((t) => t.status === "done").length;
+
+  const navigateToAttendance = React.useCallback(
+    () => navigate("/lead/attendance"),
+    [navigate],
+  );
+  const navigateToTasks = React.useCallback(
+    () => navigate("/lead/tasks"),
+    [navigate],
+  );
+  const navigateToLeave = React.useCallback(
+    () => navigate("/lead/leave"),
+    [navigate],
+  );
 
   const today = new Date().toLocaleDateString("en-IN", {
     weekday: "long",
@@ -77,46 +131,51 @@ export default function LeadDashboard() {
 
       {/* ── KPI row ─────────────────────────── */}
       <div className="kpi-grid">
-        <div className="kpi-card kpi-card--blue">
-          <div className="kpi-icon">📅</div>
-          <div className="kpi-body">
-            <span className="kpi-value">{presentDays}</span>
-            <span className="kpi-label">Team Present</span>
-            <span className="kpi-sub">Today</span>
-          </div>
-        </div>
-        <div className="kpi-card kpi-card--green">
-          <div className="kpi-icon">📈</div>
-          <div className="kpi-body">
-            <span className="kpi-value">{attendRate}%</span>
-            <span className="kpi-label">Attendance Rate</span>
-            <span className="kpi-sub">Today</span>
-          </div>
-        </div>
-        <div className="kpi-card kpi-card--amber">
-          <div className="kpi-icon">✅</div>
-          <div className="kpi-body">
-            <span className="kpi-value">{pendingTasks}</span>
-            <span className="kpi-label">Team Pending Tasks</span>
-            <span className="kpi-sub">{completedTasks} completed</span>
-          </div>
-        </div>
-        <div className="kpi-card kpi-card--purple">
-          <div className="kpi-icon">⏳</div>
-          <div className="kpi-body">
-            <span className="kpi-value">{pendingApprovals}</span>
-            <span className="kpi-label">Pending Leaves</span>
-            <span className="kpi-sub">Awaiting review</span>
-          </div>
-        </div>
-        <div className="kpi-card kpi-card--blue">
-          <div className="kpi-icon">🌴</div>
-          <div className="kpi-body">
-            <span className="kpi-value">{teamOnLeave}</span>
-            <span className="kpi-label">Team on Leave</span>
-            <span className="kpi-sub">Today</span>
-          </div>
-        </div>
+        <KpiCard
+          label="Team Present"
+          value={presentDays}
+          sub="Today"
+          icon="📅"
+          color="blue"
+          loading={attLoading}
+          onClick={navigateToAttendance}
+        />
+        <KpiCard
+          label="Attendance Rate"
+          value={`${attendRate}%`}
+          sub="Today"
+          icon="📈"
+          color="green"
+          loading={membersLoading || attLoading}
+          onClick={navigateToAttendance}
+        />
+        <KpiCard
+          label="Team Pending Tasks"
+          value={pendingTasks}
+          sub={`${completedTasks} completed`}
+          icon="✅"
+          color="amber"
+          loading={tasksLoading}
+          onClick={navigateToTasks}
+        />
+        <KpiCard
+          label="Pending Leaves"
+          value={pendingApprovals}
+          sub="Awaiting review"
+          icon="⏳"
+          color="purple"
+          loading={leavesLoading}
+          onClick={navigateToLeave}
+        />
+        <KpiCard
+          label="Team on Leave"
+          value={teamOnLeave}
+          sub="Today"
+          icon="🌴"
+          color="blue"
+          loading={leavesLoading}
+          onClick={navigateToLeave}
+        />
       </div>
 
       <div className="dashboard-grid">
@@ -128,7 +187,19 @@ export default function LeadDashboard() {
           <div className="card-header">
             <h3 className="card-title">Team Today</h3>
           </div>
-          {members.length === 0 ? (
+          {membersLoading || attLoading ? (
+            <div className="attendance-list">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="attendance-row" style={{ opacity: 0.5 }}>
+                  <div className="skeleton skeleton-icon" style={{ width: 32, height: 32 }} />
+                  <div className="attendance-info" style={{ width: "100%" }}>
+                    <div className="skeleton skeleton-title" style={{ width: "50%", height: 14 }} />
+                    <div className="skeleton skeleton-text" style={{ width: "30%", height: 10 }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : members.length === 0 ? (
             <div className="card-empty">No team members.</div>
           ) : (
             <div
@@ -237,7 +308,18 @@ export default function LeadDashboard() {
               View all →
             </a>
           </div>
-          {tasks.length === 0 ? (
+          {tasksLoading ? (
+            <div className="task-list">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="task-row" style={{ opacity: 0.5 }}>
+                  <div className="task-row-info" style={{ width: "100%" }}>
+                    <div className="skeleton skeleton-title" style={{ width: "60%", height: 14 }} />
+                    <div className="skeleton skeleton-text" style={{ width: "40%", height: 10 }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : tasks.length === 0 ? (
             <div className="card-empty">No team tasks assigned.</div>
           ) : (
             <div className="task-list">
@@ -274,7 +356,19 @@ export default function LeadDashboard() {
             <h3 className="card-title">Today's Meetings</h3>
             <span className="card-badge">{todayMeetings.length}</span>
           </div>
-          {todayMeetings.length === 0 ? (
+          {meeting.todayMeetingsLoading ? (
+            <div className="meetings-list">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="meeting-row" style={{ opacity: 0.5 }}>
+                  <div className="skeleton skeleton-icon" style={{ width: 12, height: 12 }} />
+                  <div className="meeting-info" style={{ width: "100%" }}>
+                    <div className="skeleton skeleton-title" style={{ width: "40%", height: 14 }} />
+                    <div className="skeleton skeleton-text" style={{ width: "20%", height: 10 }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : todayMeetings.length === 0 ? (
             <div className="card-empty">No more meetings today.</div>
           ) : (
             <div className="meetings-list">
@@ -308,7 +402,19 @@ export default function LeadDashboard() {
           <div className="card-header">
             <h3 className="card-title">Announcements</h3>
           </div>
-          {announcements.length === 0 ? (
+          {announcementsLoading ? (
+            <div className="announcements-list">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="announcement-row" style={{ opacity: 0.5 }}>
+                  <div className="skeleton skeleton-icon" style={{ width: 8, height: 8 }} />
+                  <div className="announcement-content" style={{ width: "100%" }}>
+                    <div className="skeleton skeleton-title" style={{ width: "60%", height: 14 }} />
+                    <div className="skeleton skeleton-text" style={{ width: "80%", height: 10 }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : announcements.length === 0 ? (
             <div className="card-empty">No announcements.</div>
           ) : (
             <div className="announcements-list">
@@ -330,4 +436,6 @@ export default function LeadDashboard() {
       </div>
     </Layout>
   );
-}
+});
+
+export default LeadDashboard;

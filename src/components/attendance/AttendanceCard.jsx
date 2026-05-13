@@ -289,16 +289,16 @@ export default function AttendanceCard({ userId, userProfile }) {
 
 
         {/* Shift Info Banner */}
-        <div className="shift-info-banner compact-banner">
-          <span className="banner-icon">
+        <div className="shift-info-banner compact-banner" style={{ marginBottom: "1.25rem", padding: "0.75rem 1rem", background: "var(--brand-accent-light)", borderRadius: "var(--radius-sm)", display: "flex", alignItems: "center", gap: "0.75rem" }}>
+          <span className="banner-icon" style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "32px", height: "32px", background: "rgba(255,255,255,0.8)", borderRadius: "8px", flexShrink: 0 }}>
             {SHIFT_TYPE_ICON[shiftType] || "⚙️"}
           </span>
-          <div className="banner-content">
-            <span className="banner-title">
+          <div className="banner-content" style={{ flex: 1 }}>
+            <span className="banner-title" style={{ display: "block", fontSize: "0.9rem", fontWeight: 700, color: "var(--text-primary)", marginBottom: "0.15rem" }}>
               {shiftName}
               {pendingRequest && !hasApprovedShift && " (Pending Request)"}
             </span>
-            <span className="banner-subtitle">
+            <span className="banner-subtitle" style={{ display: "block", fontSize: "0.75rem", color: "var(--text-secondary)" }}>
               {fmt12(shiftStartTime)} → {fmt12(shiftEndTime)} · {shiftDuration}h
             </span>
           </div>
@@ -331,7 +331,7 @@ export default function AttendanceCard({ userId, userProfile }) {
         )}
 
         {/* Stats grid */}
-        <div className="attendance-status-grid">
+        <div className="attendance-status-grid" style={{ marginBottom: "1.25rem", padding: "1rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--bg-page)" }}>
           <div className="att-stat">
             <span className="att-stat-label">Check In</span>
             <span className="att-stat-value">
