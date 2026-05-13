@@ -1,11 +1,4 @@
 // src/pages/admin/AdminDashboard.jsx
-// ============================================================
-// FIX: "On Leave" KPI card now correctly counts employees who
-//      have an APPROVED leave request covering today's date.
-//      Previously it only checked attendance records with
-//      status="leave", which are never created automatically.
-// ============================================================
-
 import React from "react";
 import { useAuth } from "../../context/AuthContext";
 import {
