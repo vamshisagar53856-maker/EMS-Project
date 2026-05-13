@@ -19,13 +19,55 @@ export default function AdminLeave() {
   const [processing, setProcessing] = useState({});
   const [actionMsg, setActionMsg] = useState(""); // feedback message
   const [actionError, setActionError] = useState(""); // error message
-  const [leaves, setLeaves] = useState([]);
 
+  // 🔹 MIGRATION: Auto-fix incorrectly routed requests and backfill fields
   useEffect(() => {
-    setLeaves(requests);
-  }, [requests]);
+    if (loading || !requests.length) return;
 
-  const filtered = leaves.filter(
+    requests.forEach(async (r) => {
+      let needsUpdate = false;
+      const updates = { updatedAt: serverTimestamp() };
+
+      // 1. Correct Status logic
+      if (r.status === "pending_lead") {
+        const role = (r.role || "").toLowerCase();
+        const hasNoLead = !r.teamLeadId && !r.teamId;
+        const isLead =
+          role === "lead" || role === "team_lead" || role === "admin";
+
+        if (isLead || hasNoLead) {
+          console.log("[Migration] Correcting status:", r.id);
+          updates.status = "pending_admin";
+          needsUpdate = true;
+        }
+      }
+
+      // 2. Backfill missing fields for new routing standard
+      if (!r.teamLeadId && r.teamId) {
+        console.log("[Migration] Backfilling teamLeadId:", r.id);
+        updates.teamLeadId = r.teamId;
+        needsUpdate = true;
+      }
+      if (!r.employeeName && r.displayName) {
+        updates.employeeName = r.displayName;
+        needsUpdate = true;
+      }
+      if (!r.role) {
+        updates.role = "employee"; // Default for old requests
+        needsUpdate = true;
+      }
+
+      if (needsUpdate) {
+        try {
+          await updateDoc(doc(db, "leaveRequests", r.id), updates);
+        } catch (err) {
+          console.error("[Migration] Failed to update request:", r.id, err);
+        }
+      }
+    });
+  }, [requests, loading]);
+
+  const filtered = requests.filter(
     (r) => filterStatus === "all" || r.status === filterStatus,
   );
 
@@ -74,12 +116,6 @@ export default function AdminLeave() {
         );
       }
 
-      setLeaves((prev) =>
-        prev.map((leave) =>
-          leave.id === request.id ? { ...leave, status: action } : leave,
-        ),
-      );
-
       console.log("[AdminLeave] review success", {
         requestId: request.id,
         action,
@@ -107,8 +143,8 @@ export default function AdminLeave() {
         <h1 className="page-title">Leave Requests</h1>
         <span className="status-pill status-pill--amber">
           {
-            leaves.filter(
-              (r) => r.status === "pending" || r.status === "pending_admin",
+            requests.filter(
+              (r) => r.status === "pending" || r.status === "pending_admin" || r.status === "pending_lead",
             ).length
           }{" "}
           pending
@@ -262,7 +298,7 @@ export default function AdminLeave() {
                     </span>
                   </td>
                   <td>
-                    {r.status === "pending" || r.status === "pending_admin" ? (
+                    {r.status === "pending_admin" ? (
                       <div className="action-btns">
                         <button
                           className="btn-success-sm"
@@ -291,7 +327,7 @@ export default function AdminLeave() {
                           {processing[r.id] ? "…" : "✗ Reject"}
                         </button>
                       </div>
-                    ) : (
+                    ) : r.status === "approved" || r.status === "rejected" ? (
                       <span
                         style={{
                           fontSize: "0.8rem",
@@ -299,6 +335,15 @@ export default function AdminLeave() {
                         }}
                       >
                         Reviewed
+                      </span>
+                    ) : (
+                      <span
+                        style={{
+                          fontSize: "0.8rem",
+                          color: "var(--text-muted)",
+                        }}
+                      >
+                        Pending Lead
                       </span>
                     )}
                   </td>

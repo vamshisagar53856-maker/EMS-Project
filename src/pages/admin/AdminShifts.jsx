@@ -11,18 +11,35 @@ import { useAuth } from "../../context/AuthContext";
 import {
   useShifts,
   useAllShiftAssignments,
+  usePendingShiftRequests,
   createShift,
   updateShift,
   deleteShift,
   assignShift,
   removeShiftAssignment,
+  reviewShiftAssignment,
 } from "../../hooks/useFirestoreExtensions";
 import { useAllUsers } from "../../hooks/useFirestore";
 import { ADMIN_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 
 const SHIFT_TYPES = [
-  { value: "morning", label: "Morning", icon: "🌅", color: "amber" },
+  { value: "morning", label: "Morning", icon: (<svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    strokeWidth={1.5}
+    stroke="currentColor"
+    className="size-6"
+    width="20"
+    height="20"
+  >
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z"
+    />
+  </svg>), color: "amber" },
   { value: "evening", label: "Evening", icon: "🌆", color: "blue" },
   { value: "night", label: "Night", icon: "🌙", color: "purple" },
   { value: "custom", label: "Custom", icon: "⚙️", color: "gray" },
@@ -62,9 +79,10 @@ export default function AdminShifts() {
   const { data: shifts, loading: sLoad } = useShifts();
   const { data: assignments, loading: aLoad } = useAllShiftAssignments();
   const { data: users, loading: uLoad } = useAllUsers();
+  const { data: pendingRequests, loading: prLoad } = usePendingShiftRequests();
 
   const [localAssignments, setLocalAssignments] = useState([]);
-  const [activeTab, setActiveTab] = useState("shifts"); // "shifts" | "assign"
+  const [activeTab, setActiveTab] = useState("shifts"); // "shifts" | "assign" | "requests"
 
   // Shift form
   const [showShiftForm, setShowShiftForm] = useState(false);
@@ -89,29 +107,16 @@ export default function AdminShifts() {
     setLocalAssignments(assignments);
   }, [assignments]);
 
-  // Employees only
-  const employees = useMemo(
-    () => users.filter((u) => u.role === "employee" || u.role === "lead"),
+  // Admin can only assign to Team Leads
+  const leadsOnly = useMemo(
+    () => users.filter((u) => u.role === "lead"),
     [users],
   );
 
   // Assignment map: userId → assignment doc
-  const assignmentMap = useMemo(() => {
-    const m = {};
-    for (const a of localAssignments) {
-      if (a.shiftId) m[a.userId] = a;
-    }
-    return m;
-  }, [localAssignments]);
-
   const assignedCount = useMemo(
-    () => localAssignments.filter((a) => a.shiftId).length,
+    () => localAssignments.filter((a) => a.shiftId && a.status === "APPROVED").length,
     [localAssignments],
-  );
-
-  const unassignedCount = useMemo(
-    () => Math.max(0, employees.length - assignedCount),
-    [employees.length, assignedCount],
   );
 
   // ── Shift form handlers ─────────────────────────────────
@@ -203,47 +208,31 @@ export default function AdminShifts() {
   }
 
   // ── Assign handler ──────────────────────────────────────
-  async function handleAssign(userId, userName) {
+  async function handleAssign(userId, userName, employeeId) {
     const shiftId = assignState[userId];
-    console.log("[AdminShifts] handleAssign called", { userId, shiftId });
+    if (!shiftId) return;
 
-    if (!shiftId) {
-      console.warn("[AdminShifts] No shift selected for", userId);
-      return;
-    }
     const shift = shifts.find((s) => s.id === shiftId);
-    if (!shift) {
-      console.warn("[AdminShifts] Shift not found for id", shiftId);
-      return;
-    }
-    if (!userProfile?.uid) {
-      console.warn("[AdminShifts] userProfile not ready");
-      return;
-    }
+    if (!shift || !userProfile?.uid) return;
 
     setAssigning((a) => ({ ...a, [userId]: true }));
     try {
+      // Admin to Lead is AUTO-APPROVED
       await assignShift({
         userId,
+        employeeId: employeeId || "",
+        employeeName: userName || "",
         shiftId,
         shiftName: shift.name,
+        shiftStart: shift.startTime,
+        shiftEnd: shift.endTime,
         assignedBy: userProfile.uid,
+        assignedByRole: "admin",
+        teamLeadId: null,
+        status: "APPROVED",
       });
-      console.log("[AdminShifts] assign success", { userId, shiftId });
-      setLocalAssignments((prev) => [
-        ...prev.filter((a) => a.userId !== userId),
-        {
-          id: userId,
-          userId,
-          shiftId,
-          shiftName: shift.name,
-          assignedBy: userProfile.uid,
-          assignedAt: new Date(),
-          updatedAt: new Date(),
-        },
-      ]);
       setAssignState((s) => ({ ...s, [userId]: "" }));
-      setAssignMsg(`Shift "${shift.name}" assigned successfully.`);
+      setAssignMsg(`Shift "${shift.name}" assigned to ${userName}.`);
       setTimeout(() => setAssignMsg(""), 4000);
     } catch (err) {
       console.error("[AdminShifts] assign error:", err);
@@ -251,16 +240,27 @@ export default function AdminShifts() {
     setAssigning((a) => ({ ...a, [userId]: false }));
   }
 
-  async function handleUnassign(userId) {
-    if (!window.confirm("Remove shift assignment for this employee?")) return;
-    setAssigning((a) => ({ ...a, [userId]: true }));
+  async function handleReview(assignmentId, status) {
+    setAssigning((a) => ({ ...a, [assignmentId]: true }));
     try {
-      await removeShiftAssignment(userId);
-      setLocalAssignments((prev) => prev.filter((a) => a.userId !== userId));
+      await reviewShiftAssignment(assignmentId, status, userProfile.uid);
+      setAssignMsg(`Shift request ${status.toLowerCase()} successfully.`);
+      setTimeout(() => setAssignMsg(""), 4000);
+    } catch (err) {
+      console.error("[AdminShifts] review error:", err);
+    }
+    setAssigning((a) => ({ ...a, [assignmentId]: false }));
+  }
+
+  async function handleUnassign(assignmentId) {
+    if (!window.confirm("Remove shift assignment?")) return;
+    setAssigning((a) => ({ ...a, [assignmentId]: true }));
+    try {
+      await removeShiftAssignment(assignmentId);
     } catch (err) {
       console.error(err);
     }
-    setAssigning((a) => ({ ...a, [userId]: false }));
+    setAssigning((a) => ({ ...a, [assignmentId]: false }));
   }
 
   // ── Stats ────────────────────────────────────────────────
@@ -298,10 +298,10 @@ export default function AdminShifts() {
           </div>
         </div>
         <div className="kpi-card kpi-card--amber">
-          <div className="kpi-icon">⚠️</div>
+          <div className="kpi-icon">⏳</div>
           <div className="kpi-body">
-            <span className="kpi-value">{unassignedCount}</span>
-            <span className="kpi-label">Not Assigned</span>
+            <span className="kpi-value">{pendingRequests.length}</span>
+            <span className="kpi-label">Pending Approval</span>
           </div>
         </div>
       </div>
@@ -310,7 +310,8 @@ export default function AdminShifts() {
       <div className="att-tab-bar">
         {[
           { key: "shifts", label: "📋 Shift Definitions" },
-          { key: "assign", label: "👤 Assign to Employees" },
+          { key: "assign", label: "👤 Assign to Leads" },
+          { key: "requests", label: `⏳ Pending Requests (${pendingRequests.length})` },
         ].map(({ key, label }) => (
           <button
             key={key}
@@ -644,24 +645,24 @@ export default function AdminShifts() {
           )}
           {uLoad || aLoad || sLoad ? (
             <div className="card-loading">Loading…</div>
-          ) : employees.length === 0 ? (
-            <div className="card-empty">No employees found.</div>
+          ) : leadsOnly.length === 0 ? (
+            <div className="card-empty">No Team Leads found.</div>
           ) : (
             <div className="data-table-wrap" style={{ marginTop: "1rem" }}>
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Employee</th>
+                    <th>Lead</th>
                     <th>Department</th>
-                    <th>Role</th>
                     <th>Current Shift</th>
-                    <th>Assign New Shift</th>
+                    <th>Assign New</th>
                     <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {employees.map((emp) => {
-                    const current = assignmentMap[emp.uid];
+                  {leadsOnly.map((emp) => {
+                    // Filter assignments for this lead that are APPROVED
+                    const current = localAssignments.find(a => a.userId === emp.uid && a.status === 'APPROVED');
                     const selShift = assignState[emp.uid] ?? "";
                     const isAssigning = assigning[emp.uid];
 
@@ -676,12 +677,7 @@ export default function AdminShifts() {
                               <div style={{ fontWeight: 600 }}>
                                 {emp.displayName}
                               </div>
-                              <div
-                                style={{
-                                  fontSize: "0.72rem",
-                                  color: "var(--text-muted)",
-                                }}
-                              >
+                              <div style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>
                                 {emp.employeeId}
                               </div>
                             </div>
@@ -689,43 +685,22 @@ export default function AdminShifts() {
                         </td>
                         <td>{emp.department || "—"}</td>
                         <td>
-                          <span
-                            className={`status-pill status-pill--${emp.role === "lead" ? "blue" : "gray"}`}
-                          >
-                            {emp.role}
-                          </span>
-                        </td>
-                        <td>
                           {current ? (
                             <div>
-                              <div
-                                style={{ fontWeight: 600, fontSize: "0.85rem" }}
-                              >
+                              <div style={{ fontWeight: 600, fontSize: "0.85rem" }}>
                                 {current.shiftName}
                               </div>
                               {(() => {
-                                const sh = shifts.find(
-                                  (s) => s.id === current.shiftId,
-                                );
+                                const sh = shifts.find(s => s.id === current.shiftId);
                                 return sh ? (
-                                  <div
-                                    style={{
-                                      fontSize: "0.72rem",
-                                      color: "var(--text-muted)",
-                                    }}
-                                  >
+                                  <div style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>
                                     {fmt12(sh.startTime)} → {fmt12(sh.endTime)}
                                   </div>
                                 ) : null;
                               })()}
                             </div>
                           ) : (
-                            <span
-                              style={{
-                                color: "var(--text-muted)",
-                                fontSize: "0.82rem",
-                              }}
-                            >
+                            <span style={{ color: "var(--text-muted)", fontSize: "0.82rem" }}>
                               Not assigned
                             </span>
                           )}
@@ -735,18 +710,14 @@ export default function AdminShifts() {
                             className="filter-select"
                             value={selShift}
                             onChange={(e) =>
-                              setAssignState((s) => ({
-                                ...s,
-                                [emp.uid]: e.target.value,
-                              }))
+                              setAssignState((s) => ({ ...s, [emp.uid]: e.target.value }))
                             }
                             style={{ minWidth: "160px" }}
                           >
                             <option value="">Select shift…</option>
                             {shifts.map((s) => (
                               <option key={s.id} value={s.id}>
-                                {s.name} ({fmt12(s.startTime)}-
-                                {fmt12(s.endTime)})
+                                {s.name} ({fmt12(s.startTime)}-{fmt12(s.endTime)})
                               </option>
                             ))}
                           </select>
@@ -755,31 +726,18 @@ export default function AdminShifts() {
                           <div className="action-btns">
                             <button
                               className="btn-success-sm"
-                              onClick={() =>
-                                handleAssign(emp.uid, emp.displayName)
-                              }
+                              onClick={() => handleAssign(emp.uid, emp.displayName, emp.employeeId)}
                               disabled={!selShift || !!isAssigning}
-                              style={{
-                                cursor:
-                                  !selShift || isAssigning
-                                    ? "not-allowed"
-                                    : "pointer",
-                              }}
                             >
-                              {isAssigning ? "Assigning…" : "✓ Assign"}
+                              {isAssigning ? "…" : "Assign"}
                             </button>
                             {current && (
                               <button
                                 className="btn-danger-sm"
-                                onClick={() => handleUnassign(emp.uid)}
+                                onClick={() => handleUnassign(current.id)}
                                 disabled={!!isAssigning}
-                                style={{
-                                  cursor: isAssigning
-                                    ? "not-allowed"
-                                    : "pointer",
-                                }}
                               >
-                                ✕ Remove
+                                ✕
                               </button>
                             )}
                           </div>
@@ -787,6 +745,71 @@ export default function AdminShifts() {
                       </tr>
                     );
                   })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* ── TAB: PENDING REQUESTS ── */}
+      {activeTab === "requests" && (
+        <>
+          {prLoad ? (
+            <div className="card-loading">Loading requests…</div>
+          ) : pendingRequests.length === 0 ? (
+            <div className="card-empty">No pending shift requests.</div>
+          ) : (
+            <div className="data-table-wrap" style={{ marginTop: "1rem" }}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Employee</th>
+                    <th>Requested Shift</th>
+                    <th>Assigned By</th>
+                    <th>Dept</th>
+                    <th>Requested On</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pendingRequests.map((req) => (
+                    <tr key={req.id}>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{req.employeeName}</div>
+                        <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>{req.employeeId}</div>
+                      </td>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{req.shiftName}</div>
+                        <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>
+                          {fmt12(req.shiftStart)} - {fmt12(req.shiftEnd)}
+                        </div>
+                      </td>
+                      <td>
+                        <div style={{ fontWeight: 500 }}>{req.assignedByRole === 'admin' ? 'Admin' : 'Team Lead'}</div>
+                      </td>
+                      <td>{req.department || "—"}</td>
+                      <td>{req.createdAt?.toDate ? req.createdAt.toDate().toLocaleDateString() : "—"}</td>
+                      <td>
+                        <div className="action-btns">
+                          <button
+                            className="btn-success-sm"
+                            onClick={() => handleReview(req.id, "APPROVED")}
+                            disabled={assigning[req.id]}
+                          >
+                            Approve
+                          </button>
+                          <button
+                            className="btn-danger-sm"
+                            onClick={() => handleReview(req.id, "REJECTED")}
+                            disabled={assigning[req.id]}
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>

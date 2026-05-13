@@ -13,7 +13,7 @@ import {
   assignShift,
   removeShiftAssignment,
 } from "../../hooks/useFirestoreExtensions";
-import { useTeamMembers } from "../../hooks/useFirestore";
+import { useLeadData } from "../../context/LeadContext";
 import { LEAD_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 
@@ -53,7 +53,7 @@ const SHIFT_TYPE_ICONS = {
 
 export default function LeadShifts() {
   const { userProfile } = useAuth();
-  const { data: members, loading: mLoad } = useTeamMembers(userProfile?.uid);
+  const { members, membersLoading: mLoad } = useLeadData();
   const { data: shifts, loading: sLoad } = useShifts();
   const { data: assignments, loading: aLoad } = useAllShiftAssignments();
 
@@ -112,27 +112,23 @@ export default function LeadShifts() {
 
     setAssigning((a) => ({ ...a, [userId]: true }));
     try {
+      const member = members.find(m => m.uid === userId);
       await assignShift({
         userId,
+        employeeId: member?.employeeId || "",
+        employeeName: member?.displayName || "",
         shiftId,
         shiftName: shift.name,
+        shiftStart: shift.startTime,
+        shiftEnd: shift.endTime,
         assignedBy: userProfile.uid,
+        assignedByRole: "lead",
+        teamLeadId: userProfile.uid,
+        status: "PENDING_ADMIN",
       });
-      console.log("[LeadShifts] assign success", { userId, shiftId });
-      setLocalAssignments((prev) => [
-        ...prev.filter((a) => a.userId !== userId),
-        {
-          id: userId,
-          userId,
-          shiftId,
-          shiftName: shift.name,
-          assignedBy: userProfile.uid,
-          assignedAt: new Date(),
-          updatedAt: new Date(),
-        },
-      ]);
+      console.log("[LeadShifts] request success", { userId, shiftId });
       setAssignState((s) => ({ ...s, [userId]: "" }));
-      setAssignMsg(`Shift "${shift.name}" assigned successfully.`);
+      setAssignMsg(`Shift request for "${shift.name}" submitted to Admin.`);
       setTimeout(() => setAssignMsg(""), 4000);
     } catch (err) {
       console.error("[LeadShifts] assign:", err);
@@ -140,16 +136,15 @@ export default function LeadShifts() {
     setAssigning((a) => ({ ...a, [userId]: false }));
   }
 
-  async function handleUnassign(userId) {
-    if (!window.confirm("Remove shift assignment for this member?")) return;
-    setAssigning((a) => ({ ...a, [userId]: true }));
+  async function handleUnassign(assignmentId) {
+    if (!window.confirm("Remove shift assignment/request?")) return;
+    setAssigning((a) => ({ ...a, [assignmentId]: true }));
     try {
-      await removeShiftAssignment(userId);
-      setLocalAssignments((prev) => prev.filter((a) => a.userId !== userId));
+      await removeShiftAssignment(assignmentId);
     } catch (err) {
       console.error(err);
     }
-    setAssigning((a) => ({ ...a, [userId]: false }));
+    setAssigning((a) => ({ ...a, [assignmentId]: false }));
   }
 
   const loading = mLoad || sLoad || aLoad;
@@ -282,12 +277,8 @@ export default function LeadShifts() {
               </thead>
               <tbody>
                 {members.map((m) => {
-                  const current = assignmentMap[m.uid];
                   const selShift = assignState[m.uid] ?? "";
                   const isAssigning = assigning[m.uid];
-                  const shiftDetail = current
-                    ? shifts.find((s) => s.id === current.shiftId)
-                    : null;
 
                   return (
                     <tr key={m.uid}>
@@ -313,31 +304,40 @@ export default function LeadShifts() {
                       </td>
                       <td>{m.department || "—"}</td>
                       <td>
-                        {current ? (
-                          <div>
-                            <div
-                              style={{ fontWeight: 600, fontSize: "0.85rem" }}
-                            >
-                              {SHIFT_TYPE_ICONS[shiftDetail?.type] || "⚙️"}{" "}
-                              {current.shiftName}
-                            </div>
-                            {shiftDetail && (
-                              <div
-                                style={{
-                                  fontSize: "0.72rem",
-                                  color: "var(--text-muted)",
-                                }}
-                              >
-                                {fmt12(shiftDetail.startTime)} →{" "}
-                                {fmt12(shiftDetail.endTime)}
+                        {(() => {
+                          const active = localAssignments.find(a => a.userId === m.uid && a.status === 'APPROVED');
+                          const pending = localAssignments.find(a => a.userId === m.uid && a.status === 'PENDING_ADMIN');
+                          
+                          if (active) {
+                            const activeShift = shifts.find(s => s.id === active.shiftId);
+                            return (
+                              <div>
+                                <div style={{ fontWeight: 600, fontSize: "0.85rem" }}>
+                                  {SHIFT_TYPE_ICONS[activeShift?.type] || "⚙️"} {active.shiftName}
+                                </div>
+                                {activeShift && (
+                                  <div style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>
+                                    {fmt12(activeShift.startTime)} → {fmt12(activeShift.endTime)}
+                                  </div>
+                                )}
+                                <span className="status-pill status-pill--green" style={{fontSize: '0.65rem', marginTop: '4px'}}>Approved</span>
                               </div>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="status-pill status-pill--amber">
-                            Not Assigned
-                          </span>
-                        )}
+                            );
+                          }
+                          
+                          if (pending) {
+                            return (
+                              <div>
+                                <div style={{ fontWeight: 600, fontSize: "0.85rem", opacity: 0.6 }}>
+                                  {pending.shiftName}
+                                </div>
+                                <span className="status-pill status-pill--amber" style={{fontSize: '0.65rem', marginTop: '4px'}}>Pending Admin</span>
+                              </div>
+                            );
+                          }
+
+                          return <span className="status-pill status-pill--gray">Not Assigned</span>;
+                        })()}
                       </td>
                       <td>
                         <select
@@ -366,27 +366,21 @@ export default function LeadShifts() {
                             className="btn-success-sm"
                             onClick={() => handleAssign(m.uid)}
                             disabled={!selShift || !!isAssigning}
-                            style={{
-                              cursor:
-                                !selShift || isAssigning
-                                  ? "not-allowed"
-                                  : "pointer",
-                            }}
                           >
-                            {isAssigning ? "Assigning…" : "✓ Assign"}
+                            {isAssigning ? "…" : "Request"}
                           </button>
-                          {current && (
-                            <button
-                              className="btn-danger-sm"
-                              onClick={() => handleUnassign(m.uid)}
-                              disabled={!!isAssigning}
-                              style={{
-                                cursor: isAssigning ? "not-allowed" : "pointer",
-                              }}
-                            >
-                              ✕ Remove
-                            </button>
-                          )}
+                          {(() => {
+                            const latest = localAssignments.find(a => a.userId === m.uid);
+                            return latest ? (
+                              <button
+                                className="btn-danger-sm"
+                                onClick={() => handleUnassign(latest.id)}
+                                disabled={!!isAssigning}
+                              >
+                                ✕
+                              </button>
+                            ) : null;
+                          })()}
                         </div>
                       </td>
                     </tr>

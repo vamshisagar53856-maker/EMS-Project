@@ -4,11 +4,10 @@
 import React, { useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import {
-  useTeamTasks,
-  useTeamMembers,
   createTask,
   updateTaskStatus,
 } from "../../hooks/useFirestore";
+import { useLeadData } from "../../context/LeadContext";
 import { LEAD_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 
@@ -20,8 +19,11 @@ function getTodayStr() {
 export default function LeadTasks() {
   const { userProfile } = useAuth();
   const leadId = userProfile?.uid;
-  const { data: tasks, loading: tLoad } = useTeamTasks(leadId);
-  const { data: members } = useTeamMembers(leadId);
+  const { 
+    tasks, 
+    members, 
+    tasksLoading: tLoad 
+  } = useLeadData();
 
   const [form, setForm] = useState({
     title: "",
@@ -94,7 +96,7 @@ export default function LeadTasks() {
               <label>Assign To *</label>
               <select name="assignedTo" value={form.assignedTo} onChange={handleChange} required>
                 <option value="">— Select team member —</option>
-                {members.map((m) => <option key={m.uid} value={m.uid}>{m.displayName}</option>)}
+                {members.filter(m => m.isActive).map((m) => <option key={m.uid} value={m.uid}>{m.displayName}</option>)}
               </select>
             </div>
             <div className="form-row">

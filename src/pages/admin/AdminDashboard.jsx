@@ -16,8 +16,10 @@ import {
   useAllLeaveRequests,
   formatTime,
 } from "../../hooks/useFirestore";
+import { usePendingShiftRequests } from "../../hooks/useFirestoreExtensions";
 import { ADMIN_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
+import AttendanceCard from "../../components/attendance/AttendanceCard";
   
 
 /** Returns today's date as "YYYY-MM-DD" in local time. */
@@ -51,28 +53,41 @@ export default function AdminDashboard() {
   const { data: announcements }                 = useAnnouncements();
   const { data: leaveRequests }                 = useAllLeaveRequests();
 
+  // ── Stats Calculation ──
   const employees  = users.filter((u) => u.isActive);
   const present    = attendance.filter((a) => a.status === "present");
-
-  // ── FIX: count on-leave from approved leaveRequests covering today ──
   const onLeaveCount = countOnLeaveToday(leaveRequests);
-
   const absent = Math.max(0, employees.length - present.length - onLeaveCount);
 
   const attendRate = employees.length > 0
     ? Math.round((present.length / employees.length) * 100)
     : 0;
 
-  const today = new Date().toLocaleDateString("en-IN", {
+  // Intern stats
+  const interns = users.filter((u) => u.employmentType === "intern" && u.isActive);
+  const completingSoon = interns.filter((u) => {
+    if (!u.internshipEndDate) return false;
+    const days = Math.ceil((new Date(u.internshipEndDate) - new Date()) / 86400000);
+    return days > 0 && days <= 30;
+  });
+
+  const todayStrISO = getTodayStr();
+  const todayMeetings = meetings
+    .filter(m => m.date === todayStrISO && (new Date(`${m.date}T${m.endTime || m.time}`) >= new Date()))
+    .sort((a, b) => a.time.localeCompare(b.time));
+
+  const todayStr = new Date().toLocaleDateString("en-IN", {
     weekday: "long", day: "numeric", month: "long", year: "numeric",
   });
+
+  const uid = userProfile?.uid || userProfile?.id;
 
   return (
     <Layout navItems={ADMIN_NAV} panelLabel="Admin Panel">
       <div className="page-header">
         <div>
           <h1 className="page-title">Dashboard</h1>
-          <p className="page-subtitle">{today}</p>
+          <p className="page-subtitle">{todayStr}</p>
         </div>
         <div className="user-greeting">
           <span>Welcome, {userProfile?.displayName?.split(" ")[0]} 👋</span>
@@ -104,16 +119,26 @@ export default function AdminDashboard() {
         />
         {/* ── FIXED: uses leaveRequests to count on-leave employees ── */}
         <KpiCard
-          label="On Leave"
+          label="On Leave Today"
           value={aLoad ? "—" : onLeaveCount}
-          sub="Approved leaves today"
+          sub="Approved leaves"
           icon="🌴"
           color="amber"
+        />
+        <KpiCard
+          label="Active Interns"
+          value={uLoad ? "—" : interns.length}
+          sub={completingSoon.length > 0 ? `${completingSoon.length} completing soon` : "All on track"}
+          icon="🎓"
+          color="purple"
         />
       </div>
 
       {/* ── Bottom grid ───────────────────────── */}
       <div className="dashboard-grid">
+        {/* ── My Attendance Today (Shared Component) ── */}
+        <AttendanceCard userId={uid} userProfile={userProfile} />
+
         {/* Today's check-ins */}
         <div className="dashboard-card">
           <div className="card-header">
@@ -150,16 +175,16 @@ export default function AdminDashboard() {
         {/* Upcoming meetings */}
         <div className="dashboard-card">
           <div className="card-header">
-            <h3 className="card-title">Upcoming Meetings</h3>
-            <span className="card-badge">{meetings.length}</span>
+            <h3 className="card-title">Today's Meetings</h3>
+            <span className="card-badge">{todayMeetings.length}</span>
           </div>
           {mLoad ? (
             <div className="card-loading">Loading…</div>
-          ) : meetings.length === 0 ? (
-            <div className="card-empty">No upcoming meetings.</div>
+          ) : todayMeetings.length === 0 ? (
+            <div className="card-empty">No more meetings today.</div>
           ) : (
             <div className="meetings-list">
-              {meetings.slice(0, 5).map((m) => (
+              {todayMeetings.slice(0, 5).map((m) => (
                 <div key={m.id} className="meeting-row">
                   <div className="meeting-dot" />
                   <div className="meeting-info">

@@ -3,6 +3,7 @@ import React from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 
 import { AuthProvider } from "./context/AuthContext";
+import { LeadProvider } from "./context/LeadContext";
 import ProtectedRoute, {
   getDashboardPath,
 } from "./components/common/ProtectedRoute";
@@ -10,6 +11,7 @@ import { useAuth } from "./context/AuthContext";
 
 import LoginPage from "./pages/auth/LoginPage";
 import AdminDashboard from "./pages/admin/AdminDashboard";
+import AdminAnalytics from "./pages/admin/AdminAnalytics";
 import AdminEmployees from "./pages/admin/AdminEmployees";
 import AdminAttendance from "./pages/admin/AdminAttendance";
 import AdminTasks from "./pages/admin/AdminTasks";
@@ -25,8 +27,10 @@ import LeadMeetings from "./pages/lead/LeadMeetings";
 import LeadTeam from "./pages/lead/LeadTeam";
 import LeadTasks from "./pages/lead/LeadTasks";
 import LeadShifts from "./pages/lead/LeadShifts";
-import { LeadAttendance, LeadAnnouncements } from "./pages/lead/LeadAttendance";
+import { LeadAttendance } from "./pages/lead/LeadAttendance";
+import LeadAnnouncements from "./pages/lead/LeadAnnouncements";
 import LeadLeave from "./pages/lead/LeadLeave";
+import LeadAnalytics from "./pages/lead/LeadAnalytics";
 
 import EmployeeDashboard from "./pages/employee/EmployeeDashboard";
 import EmployeeTasks from "./pages/employee/EmployeeTasks";
@@ -35,6 +39,7 @@ import {
   EmployeeMeetings,
   EmployeeAnnouncements,
 } from "./pages/employee/EmployeeMeetings";
+import MyAttendance from "./pages/common/MyAttendance";
 
 import TaskBoard from "./pages/TaskBoard";
 
@@ -90,6 +95,14 @@ export default function App() {
             element={
               <ProtectedRoute role="admin">
                 <AdminAttendance />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/my-attendance"
+            element={
+              <ProtectedRoute role="admin">
+                <MyAttendance />
               </ProtectedRoute>
             }
           />
@@ -153,7 +166,7 @@ export default function App() {
             path="/admin/reports"
             element={
               <ProtectedRoute role="admin">
-                <AdminDashboard />
+                <AdminAnalytics />
               </ProtectedRoute>
             }
           />
@@ -168,74 +181,27 @@ export default function App() {
 
           {/* ── Lead ──────────────────────────────── */}
           <Route
-            path="/lead/dashboard"
+            path="/lead/*"
             element={
               <ProtectedRoute role="lead">
-                <LeadDashboard />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/lead/attendance"
-            element={
-              <ProtectedRoute role="lead">
-                <LeadAttendance />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/lead/team"
-            element={
-              <ProtectedRoute role="lead">
-                <LeadTeam />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/lead/tasks"
-            element={
-              <ProtectedRoute role="lead">
-                <LeadTasks />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/lead/taskboard"
-            element={
-              <ProtectedRoute role="lead">
-                <TaskBoard />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/lead/meetings"
-            element={
-              <ProtectedRoute role="lead">
-                <LeadMeetings />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/lead/leave"
-            element={
-              <ProtectedRoute role="lead">
-                <LeadLeave />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/lead/shifts"
-            element={
-              <ProtectedRoute role="lead">
-                <LeadShifts />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/lead/announcements"
-            element={
-              <ProtectedRoute role="lead">
-                <LeadAnnouncements />
+                <LeadProvider>
+                  <Routes>
+                    <Route path="dashboard" element={<LeadDashboard />} />
+                    <Route path="attendance" element={<LeadAttendance />} />
+                    <Route path="reports" element={<LeadAnalytics />} />
+                    <Route path="my-attendance" element={<MyAttendance />} />
+                    <Route path="team" element={<LeadTeam />} />
+                    <Route path="tasks" element={<LeadTasks />} />
+                    <Route path="taskboard" element={<TaskBoard />} />
+                    <Route path="meetings" element={<LeadMeetings />} />
+                    <Route path="leave" element={<LeadLeave />} />
+                    <Route path="shifts" element={<LeadShifts />} />
+                    <Route
+                      path="announcements"
+                      element={<LeadAnnouncements />}
+                    />
+                  </Routes>
+                </LeadProvider>
               </ProtectedRoute>
             }
           />
@@ -246,6 +212,14 @@ export default function App() {
             element={
               <ProtectedRoute role="employee">
                 <EmployeeDashboard />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/employee/my-attendance"
+            element={
+              <ProtectedRoute role="employee">
+                <MyAttendance />
               </ProtectedRoute>
             }
           />
@@ -290,7 +264,8 @@ export default function App() {
             }
           />
 
-          <Route path="*" element={<Navigate to="/" replace />} />
+          {/* ── Catch-all fallback for unmapped routes ────────── */}
+          <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>
