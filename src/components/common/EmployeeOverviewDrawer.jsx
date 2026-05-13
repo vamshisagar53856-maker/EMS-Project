@@ -1,10 +1,5 @@
 // src/components/common/EmployeeOverviewDrawer.jsx
-// ============================================================
-// Side-drawer showing a comprehensive employee overview.
-// Fetches detailed data (attendance, tasks, leaves, shifts)
-// ONLY when the drawer is open — saves Firebase reads.
-// All data is real-time via onSnapshot hooks.
-// ============================================================
+
 
 import React, { useState, useEffect, useMemo } from "react";
 import {

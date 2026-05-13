@@ -128,10 +128,7 @@ export default function TaskBoard() {
       {/* Header */}
       <div className="page-header">
         <div>
-          <h1 className="page-title">📌 Task Board</h1>
-          <p className="page-subtitle">
-            Drag cards between columns to update status · {doneCount}/{total} done
-          </p>
+          <h1 className="page-title"> Task Board</h1>
         </div>
         {/* Progress bar */}
         <div style={{ alignSelf: "center", minWidth: 180 }}>
@@ -253,10 +250,6 @@ export default function TaskBoard() {
           })}
         </div>
       )}
-
-      <p style={{ marginTop: "0.75rem", fontSize: "0.72rem", color: "var(--text-muted)", textAlign: "center" }}>
-        💡 Drag cards between columns · or use the ··· menu on each card to move quickly
-      </p>
     </Layout>
   );
 }

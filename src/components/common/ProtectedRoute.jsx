@@ -1,16 +1,4 @@
 // src/components/common/ProtectedRoute.jsx
-// ============================================================
-// FIX SUMMARY:
-//   1. Shows a full-screen loader while loading=true.
-//      This is what PREVENTS the auto-redirect-to-employee bug:
-//      we never render a redirect until Firebase has resolved.
-//   2. Redirects to /login only when loading=false AND no user.
-//   3. Role mismatch redirects to the correct dashboard — never
-//      falls through to a wrong page.
-//   4. No hardcoded fallback role. If userProfile.role is missing,
-//      user sees a clear error rather than a wrong dashboard.
-// ============================================================
-
 import React from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";

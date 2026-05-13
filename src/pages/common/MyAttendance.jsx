@@ -1,4 +1,5 @@
 // src/pages/common/MyAttendance.jsx
+
 import React, { useState, useMemo } from "react";
 import { useAuth } from "../../context/AuthContext";
 import {
@@ -9,233 +10,573 @@ import {
 import { useHolidays } from "../../hooks/useFirestoreExtensions";
 import { where, orderBy } from "firebase/firestore";
 import Layout from "../../components/common/Layout";
-import { ADMIN_NAV, LEAD_NAV, EMPLOYEE_NAV } from "../../utils/navigation";
+import {
+  ADMIN_NAV,
+  LEAD_NAV,
+  EMPLOYEE_NAV,
+} from "../../utils/navigation";
 
 export default function MyAttendance() {
   const { userProfile } = useAuth();
+
   const uid = userProfile?.uid;
   const role = userProfile?.role;
 
-  // Navigation based on role
-  const navItems = role === "admin" ? ADMIN_NAV : role === "lead" ? LEAD_NAV : EMPLOYEE_NAV;
-  const panelLabel = role === "admin" ? "Admin Panel" : role === "lead" ? "Team Lead Panel" : "Employee Portal";
+  const navItems =
+    role === "admin"
+      ? ADMIN_NAV
+      : role === "lead"
+      ? LEAD_NAV
+      : EMPLOYEE_NAV;
 
-  // ── Filters State ─────────────────────────────────────────
-  const [dateRange, setDateRange] = useState("month"); // today, week, month, custom
-  const [customStart, setCustomStart] = useState("");
-  const [customEnd, setCustomEnd] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const panelLabel =
+    role === "admin"
+      ? "Admin Panel"
+      : role === "lead"
+      ? "Team Lead Panel"
+      : "Employee Portal";
 
-  // ── Data Fetching ────────────────────────────────────────
-  const attendanceConstraints = useMemo(() => [
-    where("userId", "==", uid || "none"),
-    orderBy("date", "desc")
-  ], [uid]);
+  // ── Filters ─────────────────────────────────
+  const [dateRange, setDateRange] =
+    useState("month");
 
-  const { data: attendance, loading: attLoading } = useCollection("attendance", attendanceConstraints);
+  const [customStart, setCustomStart] =
+    useState("");
 
-  const leaveConstraints = useMemo(() => [
-    where("userId", "==", uid || "none"),
-    orderBy("fromDate", "desc")
-  ], [uid]);
+  const [customEnd, setCustomEnd] =
+    useState("");
 
-  const { data: leaves, loading: leaveLoading } = useCollection("leaveRequests", leaveConstraints);
-  const { data: holidays, loading: holLoading } = useHolidays();
+  const [statusFilter, setStatusFilter] =
+    useState("all");
 
-  // ── Filtering Logic ──────────────────────────────────────
+  const [searchTerm, setSearchTerm] =
+    useState("");
+
+  const [exportType, setExportType] =
+    useState("excel");
+
+  // ── Attendance Fetch ───────────────────────
+  const attendanceConstraints = useMemo(
+    () => [
+      where("userId", "==", uid || "none"),
+      orderBy("date", "desc"),
+    ],
+    [uid]
+  );
+
+  const {
+    data: attendance,
+    loading: attLoading,
+  } = useCollection(
+    "attendance",
+    attendanceConstraints
+  );
+
+  // ── Leave Fetch ────────────────────────────
+  const leaveConstraints = useMemo(
+    () => [
+      where("userId", "==", uid || "none"),
+      orderBy("fromDate", "desc"),
+    ],
+    [uid]
+  );
+
+  const {
+    data: leaves,
+    loading: leaveLoading,
+  } = useCollection(
+    "leaveRequests",
+    leaveConstraints
+  );
+
+  const {
+    data: holidays,
+    loading: holLoading,
+  } = useHolidays();
+
+  // ── Filter Logic ───────────────────────────
   const filteredData = useMemo(() => {
     let start, end;
+
     const now = new Date();
-    
+
     if (dateRange === "today") {
-      const today = new Date().toISOString().split('T')[0];
+      const today = new Date()
+        .toISOString()
+        .split("T")[0];
+
       start = today;
       end = today;
     } else if (dateRange === "week") {
       const day = now.getDay();
-      const diff = now.getDate() - day + (day === 0 ? -6 : 1); // adjust when day is sunday
-      const monday = new Date(now.setDate(diff));
-      start = monday.toISOString().split('T')[0];
-      end = new Date().toISOString().split('T')[0];
+
+      const diff =
+        now.getDate() -
+        day +
+        (day === 0 ? -6 : 1);
+
+      const monday = new Date(
+        now.setDate(diff)
+      );
+
+      start = monday
+        .toISOString()
+        .split("T")[0];
+
+      end = new Date()
+        .toISOString()
+        .split("T")[0];
     } else if (dateRange === "month") {
-      start = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-      end = new Date().toISOString().split('T')[0];
+      start = `${now.getFullYear()}-${String(
+        now.getMonth() + 1
+      ).padStart(2, "0")}-01`;
+
+      end = new Date()
+        .toISOString()
+        .split("T")[0];
     } else {
       start = customStart;
       end = customEnd;
     }
 
-    if (!start) return { attendance: [], leaves: [], holidays: [] };
+    if (!start)
+      return {
+        attendance: [],
+        leaves: [],
+        holidays: [],
+      };
 
-    const att = attendance.filter(a => a.date >= start && (!end || a.date <= end));
-    const lv = leaves.filter(l => (l.fromDate >= start && l.fromDate <= (end || '9999')) || (l.toDate >= start && l.toDate <= (end || '9999')));
-    const hol = holidays.filter(h => h.date >= start && (!end || h.date <= end));
+    let att = attendance.filter(
+      (a) =>
+        a.date >= start &&
+        (!end || a.date <= end)
+    );
 
-    return { attendance: att, leaves: lv, holidays: hol, start, end };
-  }, [attendance, leaves, holidays, dateRange, customStart, customEnd]);
+    // Status Filter
+    if (statusFilter !== "all") {
+      att = att.filter(
+        (a) => a.status === statusFilter
+      );
+    }
 
-  // ── Analytics ────────────────────────────────────────────
+    // Search Filter
+    if (searchTerm) {
+      att = att.filter((a) =>
+        a.date
+          ?.toLowerCase()
+          .includes(
+            searchTerm.toLowerCase()
+          )
+      );
+    }
+
+    const lv = leaves.filter(
+      (l) =>
+        (l.fromDate >= start &&
+          l.fromDate <=
+            (end || "9999")) ||
+        (l.toDate >= start &&
+          l.toDate <= (end || "9999"))
+    );
+
+    const hol = holidays.filter(
+      (h) =>
+        h.date >= start &&
+        (!end || h.date <= end)
+    );
+
+    return {
+      attendance: att,
+      leaves: lv,
+      holidays: hol,
+      start,
+      end,
+    };
+  }, [
+    attendance,
+    leaves,
+    holidays,
+    dateRange,
+    customStart,
+    customEnd,
+    statusFilter,
+    searchTerm,
+  ]);
+
+  // ── Stats ──────────────────────────────────
   const stats = useMemo(() => {
-    const { attendance: att, leaves: lv, start, end } = filteredData;
-    if (!start || !end) return { present: 0, absent: 0, leaves: 0, rate: 0 };
+    const {
+      attendance: att,
+      leaves: lv,
+      start,
+      end,
+    } = filteredData;
 
-    const presentDays = att.filter(a => a.status === "present" || a.status === "checked-out").length;
-    const approvedLeaves = lv.filter(l => l.status === "approved").length;
+    if (!start || !end)
+      return {
+        present: 0,
+        absent: 0,
+        leaves: 0,
+        rate: 0,
+      };
 
-    // Calculate total possible working days (weekdays only)
+    const presentDays = att.filter(
+      (a) =>
+        a.status === "present" ||
+        a.status === "checked-out"
+    ).length;
+
+    const approvedLeaves = lv.filter(
+      (l) => l.status === "approved"
+    ).length;
+
     let workingDays = 0;
+
     let curr = new Date(start);
+
     const stop = new Date(end);
+
     while (curr <= stop) {
       const day = curr.getDay();
+
       if (day !== 0 && day !== 6) {
-        // Check if it's a holiday
-        const dateStr = curr.toISOString().split('T')[0];
-        if (!holidays.find(h => h.date === dateStr)) {
+        const dateStr = curr
+          .toISOString()
+          .split("T")[0];
+
+        if (
+          !holidays.find(
+            (h) => h.date === dateStr
+          )
+        ) {
           workingDays++;
         }
       }
+
       curr.setDate(curr.getDate() + 1);
     }
 
-    const absentDays = Math.max(0, workingDays - presentDays - approvedLeaves);
-    const rate = workingDays > 0 ? Math.round((presentDays / workingDays) * 100) : 0;
+    const absentDays = Math.max(
+      0,
+      workingDays -
+        presentDays -
+        approvedLeaves
+    );
+
+    const rate =
+      workingDays > 0
+        ? Math.round(
+            (presentDays / workingDays) *
+              100
+          )
+        : 0;
 
     return {
       present: presentDays,
       absent: absentDays,
       leaves: approvedLeaves,
-      rate
+      rate,
     };
   }, [filteredData, holidays]);
 
-  // ── CSV Export ───────────────────────────────────────────
+  // ── Excel Export ───────────────────────────
   const exportCSV = () => {
-    const headers = ["Date", "Check-In", "Check-Out", "Hours", "Mode", "Status"];
-    const rows = filteredData.attendance.map(a => [
-      a.date,
-      formatTime(a.checkIn),
-      formatTime(a.checkOut),
-      a.hoursWorked || 0,
-      a.mode,
-      a.status
-    ]);
-    
-    const csvContent = [headers, ...rows].map(e => e.join(",")).join("\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const link = document.createElement("a");
-    const url = URL.createObjectURL(blob);
+    const headers = [
+      "Date",
+      "Check-In",
+      "Check-Out",
+      "Hours",
+      "Mode",
+      "Status",
+    ];
+
+    const rows =
+      filteredData.attendance.map((a) => [
+        a.date,
+        formatTime(a.checkIn),
+        formatTime(a.checkOut),
+        a.hoursWorked || 0,
+        a.mode,
+        a.status,
+      ]);
+
+    const csvContent = [headers, ...rows]
+      .map((e) => e.join(","))
+      .join("\n");
+
+    const blob = new Blob([csvContent], {
+      type: "text/csv;charset=utf-8;",
+    });
+
+    const link =
+      document.createElement("a");
+
+    const url =
+      URL.createObjectURL(blob);
+
     link.setAttribute("href", url);
-    link.setAttribute("download", `attendance_history_${uid}.csv`);
-    link.style.visibility = "hidden";
+
+    link.setAttribute(
+      "download",
+      `attendance_history_${uid}.csv`
+    );
+
     document.body.appendChild(link);
+
     link.click();
+
     document.body.removeChild(link);
   };
 
-  const loading = attLoading || leaveLoading || holLoading;
+  // ── PDF Export ─────────────────────────────
+  const exportPDF = () => {
+    window.print();
+  };
+
+  const loading =
+    attLoading ||
+    leaveLoading ||
+    holLoading;
 
   return (
-    <Layout navItems={navItems} panelLabel={panelLabel}>
+    <Layout
+      navItems={navItems}
+      panelLabel={panelLabel}
+    >
       <div className="page-header">
         <div>
-          <h1 className="page-title">My Attendance</h1>
-          <p className="page-subtitle">Track your personal attendance history and analytics</p>
+          <h1 className="page-title">
+            My Attendance
+          </h1>
+
+          <p className="page-subtitle">
+            Track attendance history and
+            analytics
+          </p>
         </div>
-        <button className="btn-primary" onClick={exportCSV}>
-          📥 Download CSV
-        </button>
+
+        <div
+          style={{
+            display: "flex",
+            gap: "0.75rem",
+          }}
+        >
+          <select
+            className="filter-select"
+            value={exportType}
+            onChange={(e) =>
+              setExportType(
+                e.target.value
+              )
+            }
+          >
+            <option value="excel">
+              Export Excel
+            </option>
+
+            <option value="pdf">
+              Export PDF
+            </option>
+          </select>
+
+          <button
+            className="btn-primary"
+            onClick={() => {
+              if (
+                exportType === "pdf"
+              ) {
+                exportPDF();
+              } else {
+                exportCSV();
+              }
+            }}
+          >
+            📥 Download
+          </button>
+        </div>
       </div>
 
-      {/* ── Summary Cards ───────────────────────────── */}
+      {/* KPI */}
       <div className="kpi-grid">
         <div className="kpi-card kpi-card--blue">
-          <div className="kpi-icon">📅</div>
+          <div className="kpi-icon">
+            📅
+          </div>
+
           <div className="kpi-body">
-            <span className="kpi-value">{stats.present}</span>
-            <span className="kpi-label">Days Present</span>
-            <span className="kpi-sub">Selected Period</span>
+            <span className="kpi-value">
+              {stats.present}
+            </span>
+
+            <span className="kpi-label">
+              Days Present
+            </span>
           </div>
         </div>
+
         <div className="kpi-card kpi-card--red">
-          <div className="kpi-icon">❌</div>
+          <div className="kpi-icon">
+            ❌
+          </div>
+
           <div className="kpi-body">
-            <span className="kpi-value">{stats.absent}</span>
-            <span className="kpi-label">Days Absent</span>
-            <span className="kpi-sub">Selected Period</span>
+            <span className="kpi-value">
+              {stats.absent}
+            </span>
+
+            <span className="kpi-label">
+              Days Absent
+            </span>
           </div>
         </div>
+
         <div className="kpi-card kpi-card--amber">
-          <div className="kpi-icon">🌴</div>
+          <div className="kpi-icon">
+            🌴
+          </div>
+
           <div className="kpi-body">
-            <span className="kpi-value">{stats.leaves}</span>
-            <span className="kpi-label">Leaves Taken</span>
-            <span className="kpi-sub">Selected Period</span>
+            <span className="kpi-value">
+              {stats.leaves}
+            </span>
+
+            <span className="kpi-label">
+              Leaves Taken
+            </span>
           </div>
         </div>
+
         <div className="kpi-card kpi-card--green">
-          <div className="kpi-icon">📈</div>
+          <div className="kpi-icon">
+            📈
+          </div>
+
           <div className="kpi-body">
-            <span className="kpi-value">{stats.rate}%</span>
-            <span className="kpi-label">Attendance Rate</span>
-            <span className="kpi-sub">Selected Period</span>
+            <span className="kpi-value">
+              {stats.rate}%
+            </span>
+
+            <span className="kpi-label">
+              Attendance Rate
+            </span>
           </div>
         </div>
       </div>
 
-      {/* ── Filters ─────────────────────────────────── */}
-      <div className="dashboard-card" style={{ marginBottom: "1.5rem" }}>
+      {/* FILTERS + HISTORY */}
+      <div className="dashboard-card">
         <div className="card-header">
-          <h3 className="card-title">Filters</h3>
+          <h3 className="card-title">
+            Attendance History
+          </h3>
         </div>
-        <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", alignItems: "flex-end" }}>
-          <div className="form-group">
-            <label className="form-label">Range</label>
-            <select 
-              className="form-input" 
-              value={dateRange} 
-              onChange={(e) => setDateRange(e.target.value)}
+
+        {/* Filters */}
+        <div className="attendance-toolbar">
+          <div className="attendance-filters">
+            <select
+              className="form-input"
+              value={dateRange}
+              onChange={(e) =>
+                setDateRange(
+                  e.target.value
+                )
+              }
             >
-              <option value="today">Today</option>
-              <option value="week">This Week</option>
-              <option value="month">This Month</option>
-              <option value="custom">Custom Range</option>
-            </select>
-          </div>
-          {dateRange === "custom" && (
-            <>
-              <div className="form-group">
-                <label className="form-label">From</label>
-                <input 
-                  type="date" 
-                  className="form-input" 
-                  value={customStart} 
-                  onChange={(e) => setCustomStart(e.target.value)} 
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label">To</label>
-                <input 
-                  type="date" 
-                  className="form-input" 
-                  value={customEnd} 
-                  onChange={(e) => setCustomEnd(e.target.value)} 
-                />
-              </div>
-            </>
-          )}
-        </div>
-      </div>
+              <option value="today">
+                Today
+              </option>
 
-      {/* ── Attendance History ─────────────────────── */}
-      <div className="dashboard-card" style={{ marginBottom: "1.5rem" }}>
-        <div className="card-header">
-          <h3 className="card-title">Attendance History</h3>
+              <option value="week">
+                This Week
+              </option>
+
+              <option value="month">
+                This Month
+              </option>
+
+              <option value="custom">
+                Custom Range
+              </option>
+            </select>
+
+            <select
+              className="form-input"
+              value={statusFilter}
+              onChange={(e) =>
+                setStatusFilter(
+                  e.target.value
+                )
+              }
+            >
+              <option value="all">
+                All Status
+              </option>
+
+              <option value="present">
+                Present
+              </option>
+
+              <option value="checked-out">
+                Completed
+              </option>
+
+              <option value="absent">
+                Absent
+              </option>
+            </select>
+
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Search date..."
+              value={searchTerm}
+              onChange={(e) =>
+                setSearchTerm(
+                  e.target.value
+                )
+              }
+            />
+
+            {dateRange ===
+              "custom" && (
+              <>
+                <input
+                  type="date"
+                  className="form-input"
+                  value={customStart}
+                  onChange={(e) =>
+                    setCustomStart(
+                      e.target.value
+                    )
+                  }
+                />
+
+                <input
+                  type="date"
+                  className="form-input"
+                  value={customEnd}
+                  onChange={(e) =>
+                    setCustomEnd(
+                      e.target.value
+                    )
+                  }
+                />
+              </>
+            )}
+          </div>
         </div>
+
+        {/* Table */}
         {loading ? (
-          <div className="card-loading">Loading records...</div>
-        ) : filteredData.attendance.length === 0 ? (
-          <div className="card-empty">No records found for this period.</div>
+          <div className="card-loading">
+            Loading...
+          </div>
+        ) : filteredData.attendance
+            .length === 0 ? (
+          <div className="card-empty">
+            No attendance records found.
+          </div>
         ) : (
           <div className="data-table-wrap">
             <table className="data-table">
@@ -246,115 +587,82 @@ export default function MyAttendance() {
                   <th>Check-Out</th>
                   <th>Hours</th>
                   <th>Mode</th>
-                  <th>Breaks</th>
                   <th>Status</th>
                   <th>Late?</th>
                 </tr>
               </thead>
+
               <tbody>
-                {filteredData.attendance.map((a) => (
-                  <tr key={a.id}>
-                    <td>{formatDate(a.date)}</td>
-                    <td>{formatTime(a.checkIn)}</td>
-                    <td>{formatTime(a.checkOut)}</td>
-                    <td>{a.hoursWorked ? `${a.hoursWorked.toFixed(1)}h` : "—"}</td>
-                    <td style={{ textTransform: "capitalize" }}>{a.mode}</td>
-                    <td>{(a.breaks || []).length}</td>
-                    <td>
-                      <span className={`status-pill status-pill--${a.status === "present" || a.status === "checked-out" ? "green" : "gray"}`}>
-                        {a.status === "checked-out" ? "Completed" : a.status}
-                      </span>
-                    </td>
-                    <td>
-                      {a.isLate ? (
-                        <span className="status-pill status-pill--red">
-                          +{a.lateByMinutes}m
+                {filteredData.attendance.map(
+                  (a) => (
+                    <tr key={a.id}>
+                      <td>
+                        {formatDate(
+                          a.date
+                        )}
+                      </td>
+
+                      <td>
+                        {formatTime(
+                          a.checkIn
+                        )}
+                      </td>
+
+                      <td>
+                        {formatTime(
+                          a.checkOut
+                        )}
+                      </td>
+
+                      <td>
+                        {a.hoursWorked
+                          ? `${a.hoursWorked.toFixed(
+                              1
+                            )}h`
+                          : "—"}
+                      </td>
+
+                      <td>
+                        {a.mode}
+                      </td>
+
+                      <td>
+                        <span
+                          className={`status-pill status-pill--${
+                            a.status ===
+                              "present" ||
+                            a.status ===
+                              "checked-out"
+                              ? "green"
+                              : "gray"
+                          }`}
+                        >
+                          {a.status}
                         </span>
-                      ) : a.checkIn ? (
-                        <span className="status-pill status-pill--green">On time</span>
-                      ) : "—"}
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+
+                      <td>
+                        {a.isLate ? (
+                          <span className="status-pill status-pill--red">
+                            +
+                            {
+                              a.lateByMinutes
+                            }
+                            m
+                          </span>
+                        ) : (
+                          <span className="status-pill status-pill--green">
+                            On Time
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  )
+                )}
               </tbody>
             </table>
           </div>
         )}
-      </div>
-
-      {/* ── Bottom Section: Leaves & Holidays ────────── */}
-      <div className="dashboard-grid">
-        {/* Leave History */}
-        <div className="dashboard-card">
-          <div className="card-header">
-            <h3 className="card-title">Leave History</h3>
-          </div>
-          {loading ? (
-            <div className="card-loading">Loading...</div>
-          ) : filteredData.leaves.length === 0 ? (
-            <div className="card-empty">No leave requests in this period.</div>
-          ) : (
-            <div className="data-table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Type</th>
-                    <th>From</th>
-                    <th>Status</th>
-                    <th>By</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredData.leaves.map((l) => (
-                    <tr key={l.id}>
-                      <td style={{ textTransform: "capitalize" }}>{l.leaveType}</td>
-                      <td>{formatDate(l.fromDate)}</td>
-                      <td>
-                        <span className={`status-pill status-pill--${
-                          l.status === "approved" ? "green" : l.status === "rejected" ? "red" : "amber"
-                        }`}>
-                          {l.status}
-                        </span>
-                      </td>
-                      <td>{l.reviewedBy || "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        {/* Holiday History */}
-        <div className="dashboard-card">
-          <div className="card-header">
-            <h3 className="card-title">Holidays & Weekends</h3>
-          </div>
-          {loading ? (
-            <div className="card-loading">Loading...</div>
-          ) : filteredData.holidays.length === 0 ? (
-            <div className="card-empty">No holidays in this period.</div>
-          ) : (
-            <div className="data-table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Holiday</th>
-                    <th>Date</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredData.holidays.map((h) => (
-                    <tr key={h.id}>
-                      <td>{h.name}</td>
-                      <td>{formatDate(h.date)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
       </div>
     </Layout>
   );
