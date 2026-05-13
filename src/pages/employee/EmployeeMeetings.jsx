@@ -467,39 +467,35 @@ export function EmployeeAnnouncements() {
                 {a.message}
               </p>
 
-              {(a.attachments || []).length > 0 && (
-                <div className="attachment-list">
-                  {a.attachments.map((att, i) =>
-                    att.type?.startsWith(
-                      "image/"
-                    ) ? (
-                      <a
-                        key={i}
-                        href={att.url}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        <img
-                          src={att.url}
-                          alt={att.name}
-                          className="attachment-thumb"
-                        />
-                      </a>
-                    ) : (
-                      <a
-                        key={i}
-                        href={att.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="attachment-doc-chip"
-                      >
-                        {fileIcon(att.name)}{" "}
-                        {att.name}
-                      </a>
-                    )
-                  )}
-                </div>
-              )}
+              {Array.isArray(a.attachments) && a.attachments.length > 0 && (
+  <div className="attachment-list">
+    {a.attachments.map((att, i) => (
+      <a
+        key={i}
+        href={att.url}
+        target="_blank"
+        rel="noreferrer"
+        className={
+          att.type?.startsWith("image/")
+            ? "attachment-image-link"
+            : "attachment-doc-chip"
+        }
+      >
+        {att.type?.startsWith("image/") ? (
+          <img
+            src={att.url}
+            alt={att.name || "attachment"}
+            className="attachment-thumb"
+          />
+        ) : (
+          <>
+            {fileIcon(att.name)} {att.name}
+          </>
+        )}
+      </a>
+    ))}
+  </div>
+)}
 
               <div className="announcement-card-meta">
                 <span>

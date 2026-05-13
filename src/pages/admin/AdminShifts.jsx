@@ -269,10 +269,7 @@ export default function AdminShifts() {
     <Layout navItems={ADMIN_NAV} panelLabel="Admin Panel">
       <div className="page-header">
         <div>
-          <h1 className="page-title">🔄 Shift Management</h1>
-          <p className="page-subtitle">
-            Define work shifts and assign them to employees.
-          </p>
+          <h1 className="page-title"> Shift Management</h1>
         </div>
         {activeTab === "shifts" && (
           <button className="btn-primary" onClick={openAddShift}>

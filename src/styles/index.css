@@ -453,88 +453,109 @@ textarea {
 }
 
 /* ── KPI Cards ──────────────────────────────────────────── */
+
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(5, 1fr);
   gap: 1rem;
   margin-bottom: 1.5rem;
 }
+
 .kpi-card {
   background: var(--bg-card);
-  border-radius: var(--radius-lg);
-  padding: 1.25rem;
+  border-radius: 16px;
+  padding: 1rem;
   display: flex;
-  align-items: flex-start;
-  gap: 0.875rem;
-  box-shadow: var(--shadow-sm);
+  align-items: center;
+  gap: 0.8rem;
   border: 1px solid var(--border);
-  transition: box-shadow 0.15s;
+  box-shadow: var(--shadow-sm);
+  min-height: 110px;
 }
+
 .kpi-card:hover {
   box-shadow: var(--shadow);
 }
+
 .kpi-icon {
-  font-size: 1.5rem;
-  line-height: 1;
+  width: 42px;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #1B4B31;
 }
+
+.kpi-icon svg {
+  width: 28px;
+  height: 28px;
+}
+
 .kpi-body {
   display: flex;
   flex-direction: column;
-  gap: 0.125rem;
+  gap: 0.2rem;
 }
+
 .kpi-value {
-  font-size: 1.75rem;
+  font-size: 2rem;
   font-weight: 800;
   line-height: 1;
+  color: #1B4B31;
 }
+
 .kpi-label {
-  font-size: 0.8rem;
+  font-size: 1rem;
   font-weight: 600;
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
+
 .kpi-sub {
-  font-size: 0.72rem;
+  font-size: 0.8rem;
   color: var(--text-muted);
 }
 
+/* LEFT BORDER COLORS */
+
 .kpi-card--blue {
-  border-left: 3px solid var(--blue);
-}
-.kpi-card--blue .kpi-value {
-  color: var(--blue);
-}
-.kpi-card--green {
-  border-left: 3px solid var(--green);
-}
-.kpi-card--green .kpi-value {
-  color: var(--green);
-}
-.kpi-card--red {
-  border-left: 3px solid var(--red);
-}
-.kpi-card--red .kpi-value {
-  color: var(--red);
-}
-.kpi-card--amber {
-  border-left: 3px solid var(--amber);
-}
-.kpi-card--amber .kpi-value {
-  color: var(--amber);
-}
-.kpi-card--purple {
-  border-left: 3px solid var(--purple);
-}
-.kpi-card--purple .kpi-value {
-  color: var(--purple);
+  border-left: 4px solid #1B4B31;
 }
 
-.kpi-card--clickable {
-  cursor: pointer;
-  transition: all 0.15s;
+.kpi-card--green {
+  border-left: 4px solid #1B4B31;
 }
-.kpi-card--clickable:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow);
+
+.kpi-card--red {
+  border-left: 4px solid #1B4B31;
+}
+
+.kpi-card--amber {
+  border-left: 4px solid #1B4B31;
+}
+
+.kpi-card--purple {
+  border-left: 4px solid #1B4B31;
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 1400px) {
+  .kpi-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@media (max-width: 900px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .kpi-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ── Dashboard grid ─────────────────────────────────────── */
@@ -3911,3 +3932,85 @@ textarea {
 .intern-badge-completed {
   background: var(--green, #22c55e);
 }
+
+.attachment-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.attachment-thumb {
+  width: 110px;
+  height: 110px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  transition: transform 0.2s ease;
+}
+
+.attachment-thumb:hover {
+  transform: scale(1.04);
+}
+
+.attachment-doc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 0.8rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+.attendance-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: nowrap;
+  margin-bottom: 1rem;
+  width: 100%;
+}
+
+.attendance-filters {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: nowrap;
+  width: 100%;
+}
+
+.attendance-filters .form-input,
+.attendance-filters .filter-select {
+  height: 42px;
+  min-width: 150px;
+  max-width: 180px;
+  padding: 0 0.8rem;
+  border-radius: 10px;
+  font-size: 0.9rem;
+}
+
+.attendance-filters input[type="text"] {
+  min-width: 220px;
+  max-width: 260px;
+  flex: 1;
+}
+
+.attendance-filters input[type="date"] {
+  min-width: 150px;
+}
+
+@media (max-width: 1024px) {
+  .attendance-toolbar,
+  .attendance-filters {
+    flex-wrap: wrap;
+  }
+
+  .attendance-filters .form-input,
+  .attendance-filters .filter-select {
+    width: 100%;
+    max-width: 100%;
+  }
+}
+

@@ -1,16 +1,5 @@
 // src/context/AuthContext.jsx
-// ============================================================
-// FIX SUMMARY:
-//   1. useEffect is NEVER called conditionally — single top-level
-//      effect owns both authUnsub and profileUnsub lifecycle.
-//   2. authReady flag separates "Firebase has responded" from
-//      "profile has loaded". This stops the auto-redirect bug:
-//      loading=true until BOTH auth AND Firestore profile resolve.
-//   3. No role is ever assumed. role comes exclusively from
-//      Firestore. If Firestore has no doc, role = null.
-//   4. signup() re-signs-in as admin after creating a sub-account
-//      so the admin session is not hijacked by the new user.
-// ============================================================
+
 
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import {

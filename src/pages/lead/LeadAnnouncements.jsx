@@ -89,11 +89,15 @@ export default function LeadAnnouncements() {
       });
 
       if (files.length > 0) {
-        const uploaded = await Promise.all(
-          files.map((f) => uploadAttachment(f, docRef.id))
-        );
-        await updateDoc(docRef, { attachments: uploaded });
-      }
+  const uploaded = await Promise.all(
+    files.map((f) => uploadAttachment(f, docRef.id))
+  );
+
+  await updateDoc(doc(db, "announcements", docRef.id), {
+    attachments: uploaded,
+    updatedAt: serverTimestamp(),
+  });
+}
 
       setMsg("✅ Posted successfully!");
       setForm(emptyForm);

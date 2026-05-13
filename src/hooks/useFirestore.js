@@ -821,39 +821,57 @@ export async function scheduleMeeting({
  * audienceFilter: if provided, returns docs where audience is
  * that value OR "all". Pass null for admin (see all).
  */
-export function useAnnouncements(audienceFilter) {
+export function useAnnouncements(audience = "all") {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    let q;
+    setLoading(true);
 
-    if (audienceFilter && audienceFilter !== "all") {
-      // Employees / leads see their audience + "all"
-      q = query(
-        collection(db, "announcements"),
-        where("audience", "in", [audienceFilter, "all"]),
-        orderBy("createdAt", "desc"),
-        limit(50),
-      );
-    } else {
-      // Admin or no filter — see everything
-      q = query(
-        collection(db, "announcements"),
-        orderBy("createdAt", "desc"),
-        limit(50),
-      );
-    }
+    const q = query(
+      collection(db, "announcements"),
+      orderBy("createdAt", "desc")
+    );
 
-    const unsub = onSnapshot(q, (snap) => {
-      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      setLoading(false);
-    });
+    const unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        const rows = snapshot.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...docSnap.data(),
 
-    return unsub;
-  }, [audienceFilter]);
+          // Ensure attachments always exist
+          attachments: Array.isArray(docSnap.data().attachments)
+            ? docSnap.data().attachments
+            : [],
+        }));
 
-  return { data, loading };
+        // Audience filtering
+        const filtered =
+          audience === "all"
+            ? rows
+            : rows.filter(
+                (a) =>
+                  a.audience === "all" ||
+                  a.audience === audience
+              );
+
+        setData(filtered);
+        setLoading(false);
+      },
+      (err) => {
+        console.error("[useAnnouncements]", err);
+        setLoading(false);
+      }
+    );
+
+    return () => unsub();
+  }, [audience]);
+
+  return {
+    data,
+    loading,
+  };
 }
 
 // PATCH for src/hooks/useFirestore.js
