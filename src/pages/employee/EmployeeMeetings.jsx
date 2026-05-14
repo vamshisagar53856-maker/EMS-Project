@@ -5,11 +5,9 @@
 
 import React, { useEffect, useState } from "react";
 import { useAuth } from "../../context/AuthContext";
+import { useMeeting } from "../../context/MeetingContext";
 import {
-  useUpcomingMeetings,
   useAnnouncements,
-  joinMeeting,
-  leaveMeeting,
   formatDate,
   markAnnouncementRead,
   getTodayStr,
@@ -68,9 +66,7 @@ function canJoinMeeting(date, startTime) {
 
   const meetingStart = new Date(`${date}T${startTime}`);
 
-  const activationTime = new Date(
-    meetingStart.getTime() - 10 * 60 * 1000
-  );
+  const activationTime = new Date(meetingStart.getTime() - 10 * 60 * 1000);
 
   return now >= activationTime;
 }
@@ -81,17 +77,14 @@ function canJoinMeeting(date, startTime) {
 export function EmployeeMeetings() {
   const { userProfile } = useAuth();
 
-  const { data: allMeetings, loading } =
-    useUpcomingMeetings();
+  const { todayMeetings, todayMeetingsLoading, joinMeeting, leaveMeeting } =
+    useMeeting();
 
   const [joining, setJoining] = useState({});
   const [now, setNow] = useState(new Date());
 
   useEffect(() => {
-    const timer = setInterval(
-      () => setNow(new Date()),
-      10000
-    );
+    const timer = setInterval(() => setNow(new Date()), 10000);
 
     return () => clearInterval(timer);
   }, []);
@@ -99,12 +92,8 @@ export function EmployeeMeetings() {
   const todayStr = getTodayStr();
 
   // Today's meetings only
-  const todayMeetings = allMeetings
-    .filter(
-      (m) =>
-        m.date === todayStr &&
-        !isExpired(m.date, m.endTime, m.time)
-    )
+  const todayMeetingsFiltered = todayMeetings
+    .filter((m) => m.date === todayStr && !isExpired(m.date, m.endTime, m.time))
     .sort((a, b) => a.time.localeCompare(b.time));
 
   async function handleJoin(meeting) {
@@ -116,14 +105,10 @@ export function EmployeeMeetings() {
     }));
 
     try {
-      await joinMeeting(userProfile.uid, meeting.id);
+      await joinMeeting(meeting.id, userProfile.uid);
 
       if (meeting.meetLink) {
-        window.open(
-          meeting.meetLink,
-          "_blank",
-          "noopener,noreferrer"
-        );
+        window.open(meeting.meetLink, "_blank", "noopener,noreferrer");
       }
     } catch (err) {
       console.error("[EmployeeMeetings] join:", err);
@@ -142,16 +127,13 @@ export function EmployeeMeetings() {
   }
 
   const isInThisMeeting = (id) =>
-    userProfile?.inMeeting &&
-    userProfile?.currentMeetingId === id;
+    userProfile?.inMeeting && userProfile?.currentMeetingId === id;
 
   return (
     <Layout navItems={EMPLOYEE_NAV} panelLabel="My Portal">
       <div className="page-header">
         <div>
-          <h1 className="page-title">
-            Today's Meetings
-          </h1>
+          <h1 className="page-title">Today's Meetings</h1>
 
           <p className="page-subtitle">
             {new Date().toLocaleDateString("en-IN", {
@@ -170,19 +152,14 @@ export function EmployeeMeetings() {
             fontSize: "0.8rem",
           }}
         >
-          {todayMeetings.length} scheduled today
+          {todayMeetingsFiltered.length} scheduled today
         </span>
       </div>
 
-      {loading ? (
-        <div className="card-loading">
-          Loading…
-        </div>
-      ) : todayMeetings.length === 0 ? (
-        <div
-          className="card-empty"
-          style={{ marginTop: "2rem" }}
-        >
+      {todayMeetingsLoading ? (
+        <div className="card-loading">Loading…</div>
+      ) : todayMeetingsFiltered.length === 0 ? (
+        <div className="card-empty" style={{ marginTop: "2rem" }}>
           <div
             style={{
               fontSize: "2rem",
@@ -191,45 +168,30 @@ export function EmployeeMeetings() {
           >
             📅
           </div>
-
           No meetings scheduled for today.
         </div>
       ) : (
         <div className="meetings-full-list">
-          {todayMeetings.map((m) => {
-            const expired = isExpired(
-              m.date,
-              m.endTime,
-              m.time
-            );
+          {todayMeetingsFiltered.map((m) => {
+            const expired = isExpired(m.date, m.endTime, m.time);
 
-            const canJoin = canJoinMeeting(
-              m.date,
-              m.time
-            );
+            const canJoin = canJoinMeeting(m.date, m.time);
 
             const inThis = isInThisMeeting(m.id);
 
-            const inOther =
-              userProfile?.inMeeting && !inThis;
+            const inOther = userProfile?.inMeeting && !inThis;
 
             return (
               <div
                 key={m.id}
                 className={[
                   "meeting-card",
-                  inThis
-                    ? "meeting-card--active"
-                    : "",
-                  expired
-                    ? "meeting-card--expired"
-                    : "",
+                  inThis ? "meeting-card--active" : "",
+                  expired ? "meeting-card--expired" : "",
                 ].join(" ")}
               >
                 <div className="meeting-card-header">
-                  <span className="meeting-card-title">
-                    {m.title}
-                  </span>
+                  <span className="meeting-card-title">{m.title}</span>
 
                   <div
                     style={{
@@ -259,26 +221,19 @@ export function EmployeeMeetings() {
                     📅 {m.date} · ⏰ {m.time}
                   </span>
 
-                  <span>
-                    👤 {m.scheduledByName}
-                  </span>
+                  <span>👤 {m.scheduledByName}</span>
                 </div>
 
-                {m.agenda && (
-                  <p className="meeting-card-agenda">
-                    {m.agenda}
-                  </p>
-                )}
+                {m.agenda && <p className="meeting-card-agenda">{m.agenda}</p>}
 
                 <div className="meeting-card-actions">
                   {(() => {
-                    const status =
-                      getMeetingStatus(
-                        m.date,
-                        m.time,
-                        m.endTime,
-                        now
-                      );
+                    const status = getMeetingStatus(
+                      m.date,
+                      m.time,
+                      m.endTime,
+                      now,
+                    );
 
                     // EXPIRED
                     if (status === "expired") {
@@ -317,24 +272,17 @@ export function EmployeeMeetings() {
                           style={{
                             opacity: canJoin ? 1 : 0.7,
                           }}
-                          onClick={() =>
-                            canJoin && handleJoin(m)
-                          }
+                          onClick={() => canJoin && handleJoin(m)}
                         >
                           {canJoin
                             ? "Join Meeting →"
                             : `Available at ${new Date(
-                                new Date(
-                                  `${m.date}T${m.time}`
-                                ).getTime() -
-                                  10 * 60 * 1000
-                              ).toLocaleTimeString(
-                                "en-IN",
-                                {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                }
-                              )}`}
+                                new Date(`${m.date}T${m.time}`).getTime() -
+                                  10 * 60 * 1000,
+                              ).toLocaleTimeString("en-IN", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}`}
                         </button>
                       );
                     }
@@ -344,25 +292,18 @@ export function EmployeeMeetings() {
                       <button
                         className="btn-join-meeting"
                         onClick={() => handleJoin(m)}
-                        disabled={
-                          joining[m.id] || inOther
-                        }
+                        disabled={joining[m.id] || inOther}
                         title={
-                          inOther
-                            ? "You're already in another meeting"
-                            : ""
+                          inOther ? "You're already in another meeting" : ""
                         }
                       >
-                        {joining[m.id]
-                          ? "Joining…"
-                          : "Join Meeting →"}
+                        {joining[m.id] ? "Joining…" : "Join Meeting →"}
                       </button>
                     ) : (
                       <span
                         style={{
                           fontSize: "0.78rem",
-                          color:
-                            "var(--text-muted)",
+                          color: "var(--text-muted)",
                         }}
                       >
                         No meeting link
@@ -388,9 +329,8 @@ export function EmployeeMeetings() {
           color: "var(--blue-text)",
         }}
       >
-        ℹ️ Only today's meetings are shown here.
-        Past and upcoming meetings are managed by
-        your admin or team lead.
+        ℹ️ Only today's meetings are shown here. Past and upcoming meetings are
+        managed by your admin or team lead.
       </div>
     </Layout>
   );
@@ -402,8 +342,7 @@ export function EmployeeMeetings() {
 export function EmployeeAnnouncements() {
   const { userProfile } = useAuth();
 
-  const { data: announcements, loading } =
-    useAnnouncements("all");
+  const { data: announcements, loading } = useAnnouncements("all");
 
   const priorityIcon = {
     high: "🔴",
@@ -412,19 +351,13 @@ export function EmployeeAnnouncements() {
   };
 
   useEffect(() => {
-    if (
-      !userProfile?.uid ||
-      announcements.length === 0
-    )
-      return;
+    if (!userProfile?.uid || announcements.length === 0) return;
 
     const uid = userProfile.uid;
 
     announcements.forEach((a) => {
       if (!(a.readBy || []).includes(uid)) {
-        markAnnouncementRead(a.id, uid).catch(
-          console.error
-        );
+        markAnnouncementRead(a.id, uid).catch(console.error);
       }
     });
   }, [announcements, userProfile?.uid]);
@@ -432,19 +365,13 @@ export function EmployeeAnnouncements() {
   return (
     <Layout navItems={EMPLOYEE_NAV} panelLabel="My Portal">
       <div className="page-header">
-        <h1 className="page-title">
-          Announcements
-        </h1>
+        <h1 className="page-title">Announcements</h1>
       </div>
 
       {loading ? (
-        <div className="card-loading">
-          Loading…
-        </div>
+        <div className="card-loading">Loading…</div>
       ) : announcements.length === 0 ? (
-        <div className="card-empty">
-          No announcements yet.
-        </div>
+        <div className="card-empty">No announcements yet.</div>
       ) : (
         <div className="announcements-full-list">
           {announcements.map((a) => (
@@ -454,8 +381,7 @@ export function EmployeeAnnouncements() {
             >
               <div className="announcement-card-header">
                 <span>
-                  {priorityIcon[a.priority]}{" "}
-                  {a.title}
+                  {priorityIcon[a.priority]} {a.title}
                 </span>
 
                 <span className="status-pill status-pill--gray">
@@ -463,48 +389,42 @@ export function EmployeeAnnouncements() {
                 </span>
               </div>
 
-              <p className="announcement-card-msg">
-                {a.message}
-              </p>
+              <p className="announcement-card-msg">{a.message}</p>
 
               {Array.isArray(a.attachments) && a.attachments.length > 0 && (
-  <div className="attachment-list">
-    {a.attachments.map((att, i) => (
-      <a
-        key={i}
-        href={att.url}
-        target="_blank"
-        rel="noreferrer"
-        className={
-          att.type?.startsWith("image/")
-            ? "attachment-image-link"
-            : "attachment-doc-chip"
-        }
-      >
-        {att.type?.startsWith("image/") ? (
-          <img
-            src={att.url}
-            alt={att.name || "attachment"}
-            className="attachment-thumb"
-          />
-        ) : (
-          <>
-            {fileIcon(att.name)} {att.name}
-          </>
-        )}
-      </a>
-    ))}
-  </div>
-)}
+                <div className="attachment-list">
+                  {a.attachments.map((att, i) => (
+                    <a
+                      key={i}
+                      href={att.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={
+                        att.type?.startsWith("image/")
+                          ? "attachment-image-link"
+                          : "attachment-doc-chip"
+                      }
+                    >
+                      {att.type?.startsWith("image/") ? (
+                        <img
+                          src={att.url}
+                          alt={att.name || "attachment"}
+                          className="attachment-thumb"
+                        />
+                      ) : (
+                        <>
+                          {fileIcon(att.name)} {att.name}
+                        </>
+                      )}
+                    </a>
+                  ))}
+                </div>
+              )}
 
               <div className="announcement-card-meta">
-                <span>
-                  By {a.postedByName}
-                </span>
+                <span>By {a.postedByName}</span>
 
-                <span>
-                  {formatDate(a.createdAt)}
-                </span>
+                <span>{formatDate(a.createdAt)}</span>
               </div>
             </div>
           ))}

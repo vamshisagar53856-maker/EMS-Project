@@ -1,11 +1,7 @@
 // src/pages/lead/LeadDashboard.jsx
 import React from "react";
 import { useAuth } from "../../context/AuthContext";
-import {
-  useUpcomingMeetings,
-  formatTime,
-  getTodayStr,
-} from "../../hooks/useFirestore";
+import { formatTime } from "../../hooks/useFirestore";
 import { useLeadData } from "../../context/LeadContext";
 import { LEAD_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
@@ -15,46 +11,31 @@ function calcHours(from, to) {
   return (to - from) / 3_600_000;
 }
 
-
-// ════════════════════════════════════════════════════════════
 export default function LeadDashboard() {
   const { userProfile } = useAuth();
-  const uid = userProfile?.uid || userProfile?.id;
+  const uid = userProfile?.uid;
 
-
-  // ── Team & Other Data (from LeadContext) ────────────────
-  const { 
-    members, 
-    tasks, 
-    allAttendance, 
+  // All data comes from LeadContext — no duplicate listeners created here
+  const {
+    members,
+    allAttendance,
+    tasks,
     announcements,
+    todayMeetings,
+    stats,
   } = useLeadData();
-
-  const { data: meetings } = useUpcomingMeetings();
-  const todayStrISO = getTodayStr();
-  const todayMeetings = meetings
-    .filter(m => m.date === todayStrISO && (new Date(`${m.date}T${m.endTime || m.time}`) >= new Date()))
-    .sort((a, b) => a.time.localeCompare(b.time));
 
   const {
-    allLeaves,
-  } = useLeadData();
+    presentDays,
+    attendRate,
+    pendingTasks,
+    completedTasks,
+    teamOnLeave,
+    pendingApprovals,
+  } = stats;
 
-  const teamOnLeave = allLeaves.filter(r => 
-    r.status === 'approved' && r.fromDate <= todayStrISO && r.toDate >= todayStrISO
-  ).length;
-
-  const pendingApprovals = allLeaves.filter(r => r.status === 'pending_lead').length;
-
-  // ── Team Stats ───────────────────────────────────────────
   const memberIds = new Set(members.map((m) => m.uid));
   const teamAtt = allAttendance.filter((a) => memberIds.has(a.userId));
-  const presentDays = teamAtt.filter((a) => a.status === "present").length;
-  const attendRate =
-    members.length > 0 ? Math.round((presentDays / members.length) * 100) : 0;
-
-  const pendingTasks = tasks.filter((t) => t.status !== "done").length;
-  const completedTasks = tasks.filter((t) => t.status === "done").length;
 
   const today = new Date().toLocaleDateString("en-IN", {
     weekday: "long",
@@ -75,7 +56,7 @@ export default function LeadDashboard() {
         </div>
       </div>
 
-      {/* ── KPI row ─────────────────────────── */}
+      {/* KPI row */}
       <div className="kpi-grid">
         <div className="kpi-card kpi-card--blue">
           <div className="kpi-icon">📅</div>
@@ -120,10 +101,10 @@ export default function LeadDashboard() {
       </div>
 
       <div className="dashboard-grid">
-        {/* ── Attendance widget (Shared Component) ── */}
+        {/* Attendance widget */}
         <AttendanceCard userId={uid} userProfile={userProfile} />
 
-        {/* ── Team Today (Matches Employee UI structure) ── */}
+        {/* Team Today */}
         <div className="dashboard-card">
           <div className="card-header">
             <h3 className="card-title">Team Today</h3>
@@ -131,9 +112,7 @@ export default function LeadDashboard() {
           {members.length === 0 ? (
             <div className="card-empty">No team members.</div>
           ) : (
-            <div
-              style={{ display: "flex", flexDirection: "column", gap: "1rem" }}
-            >
+            <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
               {members.map((m) => {
                 const att = teamAtt.find((a) => a.userId === m.uid);
                 const tActiveBreak = att?.breaks?.find((b) => !b.endTime);
@@ -229,7 +208,7 @@ export default function LeadDashboard() {
           )}
         </div>
 
-        {/* ── Team tasks ──────────────────────── */}
+        {/* Team tasks */}
         <div className="dashboard-card">
           <div className="card-header">
             <h3 className="card-title">Team Tasks</h3>
@@ -247,8 +226,7 @@ export default function LeadDashboard() {
                     <span className="task-row-title">{t.title}</span>
                     <span className="task-row-meta">
                       to {t.assignedToName} · due{" "}
-                      {t.deadline?.toDate?.()?.toLocaleDateString?.("en-IN") ||
-                        "—"}
+                      {t.deadline?.toDate?.()?.toLocaleDateString?.("en-IN") || "—"}
                     </span>
                   </div>
                   <span
@@ -268,7 +246,7 @@ export default function LeadDashboard() {
           )}
         </div>
 
-        {/* ── Today's meetings ─────────────── */}
+        {/* Today's meetings — from context, no extra listener */}
         <div className="dashboard-card">
           <div className="card-header">
             <h3 className="card-title">Today's Meetings</h3>
@@ -303,7 +281,7 @@ export default function LeadDashboard() {
           )}
         </div>
 
-        {/* ── Announcements ─────────────────── */}
+        {/* Announcements */}
         <div className="dashboard-card">
           <div className="card-header">
             <h3 className="card-title">Announcements</h3>

@@ -1,0 +1,204 @@
+// src/context/TaskContext.jsx
+
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useCallback,
+} from "react";
+import {
+  collection,
+  query,
+  where,
+  orderBy,
+  onSnapshot,
+  getDocs,
+  limit,
+  startAfter,
+  updateDoc,
+  doc,
+  serverTimestamp,
+} from "firebase/firestore";
+import { db } from "../firebase/config";
+
+const TaskContext = createContext(null);
+
+export function useTask() {
+  const ctx = useContext(TaskContext);
+  if (!ctx) throw new Error("useTask must be used inside <TaskProvider>");
+  return ctx;
+}
+
+export function TaskProvider({ children }) {
+  const [teamTasks, setTeamTasks] = useState([]);
+  const [teamTasksLoading, setTeamTasksLoading] = useState(true);
+  const [userTasks, setUserTasks] = useState([]);
+  const [userTasksLoading, setUserTasksLoading] = useState(true);
+
+  const [allTasks, setAllTasks] = useState([]);
+  const [allTasksLoading, setAllTasksLoading] = useState(false);
+  const [allTasksLastDoc, setAllTasksLastDoc] = useState(null);
+  const [allTasksHasMore, setAllTasksHasMore] = useState(true);
+
+  // ── Optimistic update functions ─────────────────────────
+  const optimisticUpdateTaskStatus = useCallback(
+    async (taskId, newStatus) => {
+      // Find the task in allTasks and update it optimistically
+      const task = allTasks.find((t) => t.id === taskId);
+      if (!task) {
+        throw new Error("Task not found");
+      }
+
+      // Optimistically update the task status
+      setAllTasks((prev) =>
+        prev.map((t) =>
+          t.id === taskId
+            ? { ...t, status: newStatus, updatedAt: serverTimestamp() }
+            : t,
+        ),
+      );
+
+      // Also update teamTasks if it exists there
+      setTeamTasks((prev) =>
+        prev.map((t) =>
+          t.id === taskId
+            ? { ...t, status: newStatus, updatedAt: serverTimestamp() }
+            : t,
+        ),
+      );
+
+      // Also update userTasks if it exists there
+      setUserTasks((prev) =>
+        prev.map((t) =>
+          t.id === taskId
+            ? { ...t, status: newStatus, updatedAt: serverTimestamp() }
+            : t,
+        ),
+      );
+
+      try {
+        await updateDoc(doc(db, "tasks", taskId), {
+          status: newStatus,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        // Rollback on error
+        setAllTasks((prev) => prev.map((t) => (t.id === taskId ? task : t)));
+        setTeamTasks((prev) => prev.map((t) => (t.id === taskId ? task : t)));
+        setUserTasks((prev) => prev.map((t) => (t.id === taskId ? task : t)));
+        throw error;
+      }
+    },
+    [allTasks, teamTasks, userTasks],
+  );
+
+  const subscribeToTeamTasks = useCallback((leadId) => {
+    if (!leadId) {
+      setTeamTasks([]);
+      setTeamTasksLoading(false);
+      return () => {};
+    }
+
+    setTeamTasksLoading(true);
+    const q = query(
+      collection(db, "tasks"),
+      where("teamId", "==", leadId),
+      orderBy("createdAt", "desc"),
+    );
+
+    const unsub = onSnapshot(q, (snap) => {
+      setTeamTasks(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setTeamTasksLoading(false);
+    });
+
+    return unsub;
+  }, []);
+
+  const subscribeToUserTasks = useCallback((userId) => {
+    if (!userId) {
+      setUserTasks([]);
+      setUserTasksLoading(false);
+      return () => {};
+    }
+
+    setUserTasksLoading(true);
+    const q = query(
+      collection(db, "tasks"),
+      where("assignedTo", "==", userId),
+      orderBy("createdAt", "desc"),
+    );
+
+    const unsub = onSnapshot(q, (snap) => {
+      setUserTasks(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setUserTasksLoading(false);
+    });
+
+    return unsub;
+  }, []);
+
+  const loadAllTasks = useCallback(
+    async (reset = false) => {
+      if (reset) {
+        setAllTasks([]);
+        setAllTasksLastDoc(null);
+        setAllTasksHasMore(true);
+      }
+      setAllTasksLoading(true);
+
+      let q = query(
+        collection(db, "tasks"),
+        orderBy("createdAt", "desc"),
+        limit(20),
+      );
+
+      if (!reset && allTasksLastDoc) {
+        q = query(q, startAfter(allTasksLastDoc));
+      }
+
+      try {
+        const snap = await getDocs(q);
+        const data = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setAllTasks((prev) => (reset ? data : [...prev, ...data]));
+        setAllTasksLastDoc(snap.docs[snap.docs.length - 1] || null);
+        setAllTasksHasMore(snap.docs.length === 20);
+      } catch (error) {
+        console.error("Error loading tasks:", error);
+      } finally {
+        setAllTasksLoading(false);
+      }
+    },
+    [allTasksLastDoc],
+  );
+
+  const value = React.useMemo(
+    () => ({
+      teamTasks,
+      teamTasksLoading,
+      subscribeToTeamTasks,
+      userTasks,
+      userTasksLoading,
+      subscribeToUserTasks,
+      allTasks,
+      allTasksLoading,
+      allTasksHasMore,
+      loadAllTasks,
+      updateTaskStatus: optimisticUpdateTaskStatus,
+    }),
+    [
+      teamTasks,
+      teamTasksLoading,
+      subscribeToTeamTasks,
+      userTasks,
+      userTasksLoading,
+      subscribeToUserTasks,
+      allTasks,
+      allTasksLoading,
+      allTasksHasMore,
+      loadAllTasks,
+      optimisticUpdateTaskStatus,
+    ],
+  );
+
+  return <TaskContext.Provider value={value}>{children}</TaskContext.Provider>;
+}

@@ -4,6 +4,10 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 
 import { AuthProvider } from "./context/AuthContext";
 import { LeadProvider } from "./context/LeadContext";
+import { AttendanceProvider } from "./context/AttendanceContext";
+import { TaskProvider } from "./context/TaskContext";
+import { MeetingProvider } from "./context/MeetingContext";
+import { LeaveProvider } from "./context/LeaveContext";
 import ProtectedRoute, {
   getDashboardPath,
 } from "./components/common/ProtectedRoute";
@@ -68,206 +72,223 @@ function RootRedirect() {
 export default function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<RootRedirect />} />
-          <Route path="/login" element={<LoginPage />} />
+      <LeaveProvider>
+        <AttendanceProvider>
+          <TaskProvider>
+            <MeetingProvider>
+              <BrowserRouter>
+              <Routes>
+                <Route path="/" element={<RootRedirect />} />
+                <Route path="/login" element={<LoginPage />} />
 
-          {/* ── Admin ──────────────────────────────── */}
-          <Route
-            path="/admin/dashboard"
-            element={
-              <ProtectedRoute role="admin">
-                <AdminDashboard />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/employees"
-            element={
-              <ProtectedRoute role="admin">
-                <AdminEmployees />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/attendance"
-            element={
-              <ProtectedRoute role="admin">
-                <AdminAttendance />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/my-attendance"
-            element={
-              <ProtectedRoute role="admin">
-                <MyAttendance />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/tasks"
-            element={
-              <ProtectedRoute role="admin">
-                <AdminTasks />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/taskboard"
-            element={
-              <ProtectedRoute role="admin">
-                <TaskBoard />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/meetings"
-            element={
-              <ProtectedRoute role="admin">
-                <AdminMeetings />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/announcements"
-            element={
-              <ProtectedRoute role="admin">
-                <AdminAnnouncements />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/leave"
-            element={
-              <ProtectedRoute role="admin">
-                <AdminLeave />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/holidays"
-            element={
-              <ProtectedRoute role="admin">
-                <AdminHolidays />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/shifts"
-            element={
-              <ProtectedRoute role="admin">
-                <AdminShifts />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/reports"
-            element={
-              <ProtectedRoute role="admin">
-                <AdminAnalytics />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/settings"
-            element={
-              <ProtectedRoute role="admin">
-                <AdminSettings />
-              </ProtectedRoute>
-            }
-          />
+                {/* ── Admin ──────────────────────────────── */}
+                <Route
+                  path="/admin/dashboard"
+                  element={
+                    <ProtectedRoute role="admin">
+                      <AdminDashboard />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin/employees"
+                  element={
+                    <ProtectedRoute role="admin">
+                      <AdminEmployees />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin/attendance"
+                  element={
+                    <ProtectedRoute role="admin">
+                      <AdminAttendance />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin/my-attendance"
+                  element={
+                    <ProtectedRoute role="admin">
+                      <MyAttendance />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin/tasks"
+                  element={
+                    <ProtectedRoute role="admin">
+                      <AdminTasks />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin/taskboard"
+                  element={
+                    <ProtectedRoute role="admin">
+                      <TaskBoard />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin/meetings"
+                  element={
+                    <ProtectedRoute role="admin">
+                      <AdminMeetings />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin/announcements"
+                  element={
+                    <ProtectedRoute role="admin">
+                      <AdminAnnouncements />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin/leave"
+                  element={
+                    <ProtectedRoute role="admin">
+                      <AdminLeave />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin/holidays"
+                  element={
+                    <ProtectedRoute role="admin">
+                      <AdminHolidays />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin/shifts"
+                  element={
+                    <ProtectedRoute role="admin">
+                      <AdminShifts />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin/reports"
+                  element={
+                    <ProtectedRoute role="admin">
+                      <AdminAnalytics />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/admin/settings"
+                  element={
+                    <ProtectedRoute role="admin">
+                      <AdminSettings />
+                    </ProtectedRoute>
+                  }
+                />
 
-          {/* ── Lead ──────────────────────────────── */}
-          <Route
-            path="/lead/*"
-            element={
-              <ProtectedRoute role="lead">
-                <LeadProvider>
-                  <Routes>
-                    <Route path="dashboard" element={<LeadDashboard />} />
-                    <Route path="attendance" element={<LeadAttendance />} />
-                    <Route path="reports" element={<LeadAnalytics />} />
-                    <Route path="my-attendance" element={<MyAttendance />} />
-                    <Route path="team" element={<LeadTeam />} />
-                    <Route path="tasks" element={<LeadTasks />} />
-                    <Route path="taskboard" element={<TaskBoard />} />
-                    <Route path="meetings" element={<LeadMeetings />} />
-                    <Route path="leave" element={<LeadLeave />} />
-                    <Route path="shifts" element={<LeadShifts />} />
-                    <Route
-                      path="announcements"
-                      element={<LeadAnnouncements />}
-                    />
-                  </Routes>
-                </LeadProvider>
-              </ProtectedRoute>
-            }
-          />
+                {/* ── Lead ──────────────────────────────── */}
+                <Route
+                  path="/lead/*"
+                  element={
+                    <ProtectedRoute role="lead">
+                      <LeadProvider>
+                          <Routes>
+                            <Route
+                              path="dashboard"
+                              element={<LeadDashboard />}
+                            />
+                            <Route
+                              path="attendance"
+                              element={<LeadAttendance />}
+                            />
+                            <Route path="reports" element={<LeadAnalytics />} />
+                            <Route
+                              path="my-attendance"
+                              element={<MyAttendance />}
+                            />
+                            <Route path="team" element={<LeadTeam />} />
+                            <Route path="tasks" element={<LeadTasks />} />
+                            <Route path="taskboard" element={<TaskBoard />} />
+                            <Route path="meetings" element={<LeadMeetings />} />
+                            <Route path="leave" element={<LeadLeave />} />
+                            <Route path="shifts" element={<LeadShifts />} />
+                            <Route
+                              path="announcements"
+                              element={<LeadAnnouncements />}
+                            />
+                          </Routes>
+                        </LeadProvider>
+                    </ProtectedRoute>
+                  }
+                />
 
-          {/* ── Employee ──────────────────────────── */}
-          <Route
-            path="/employee/dashboard"
-            element={
-              <ProtectedRoute role="employee">
-                <EmployeeDashboard />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/employee/my-attendance"
-            element={
-              <ProtectedRoute role="employee">
-                <MyAttendance />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/employee/tasks"
-            element={
-              <ProtectedRoute role="employee">
-                <EmployeeTasks />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/employee/taskboard"
-            element={
-              <ProtectedRoute role="employee">
-                <TaskBoard />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/employee/meetings"
-            element={
-              <ProtectedRoute role="employee">
-                <EmployeeMeetings />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/employee/leave"
-            element={
-              <ProtectedRoute role="employee">
-                <EmployeeLeave />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/employee/announcements"
-            element={
-              <ProtectedRoute role="employee">
-                <EmployeeAnnouncements />
-              </ProtectedRoute>
-            }
-          />
+                {/* ── Employee ──────────────────────────── */}
+                <Route
+                  path="/employee/dashboard"
+                  element={
+                    <ProtectedRoute role="employee">
+                      <EmployeeDashboard />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/employee/my-attendance"
+                  element={
+                    <ProtectedRoute role="employee">
+                      <MyAttendance />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/employee/tasks"
+                  element={
+                    <ProtectedRoute role="employee">
+                      <EmployeeTasks />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/employee/taskboard"
+                  element={
+                    <ProtectedRoute role="employee">
+                      <TaskBoard />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/employee/meetings"
+                  element={
+                    <ProtectedRoute role="employee">
+                      <EmployeeMeetings />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/employee/leave"
+                  element={
+                    <ProtectedRoute role="employee">
+                      <EmployeeLeave />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/employee/announcements"
+                  element={
+                    <ProtectedRoute role="employee">
+                      <EmployeeAnnouncements />
+                    </ProtectedRoute>
+                  }
+                />
 
-          {/* ── Catch-all fallback for unmapped routes ────────── */}
-          <Route path="*" element={<Navigate to="/login" replace />} />
-        </Routes>
-      </BrowserRouter>
-    </AuthProvider>
+                {/* ── Catch-all fallback for unmapped routes ────────── */}
+                <Route path="*" element={<Navigate to="/login" replace />} />
+              </Routes>
+            </BrowserRouter>
+          </MeetingProvider>
+        </TaskProvider>
+      </AttendanceProvider>
+    </LeaveProvider>
+  </AuthProvider>
   );
 }

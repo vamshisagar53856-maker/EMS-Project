@@ -5,7 +5,6 @@ import React, { useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import {
   useMyLeaveRequests,
-  reviewLeaveRequest,
   submitLeaveRequest,
   useAllUsers,
   getTodayStr,
@@ -18,18 +17,18 @@ export default function LeadLeave() {
   const { userProfile } = useAuth();
   const uid = userProfile?.uid;
 
-  // Team leave requests (pending_lead status) from LeadContext
-  const { leaves: teamRequests, leavesLoading: teamLoading } = useLeadData();
+  // teamRequests already filtered to pending_lead ONLY by LeaveContext
+  const {
+    leaves: teamRequests,
+    leavesLoading: teamLoading,
+    reviewLeaveRequest,
+  } = useLeadData();
 
-  // Lead's own leave requests
   const { data: myRequests, loading: myLoading } = useMyLeaveRequests(uid);
-
-  // Users for handover selection
   const { data: users } = useAllUsers();
 
   const today = getTodayStr();
 
-  // Form state for applying leave
   const [form, setForm] = useState({
     leaveType: "casual",
     fromDate: "",
@@ -40,7 +39,10 @@ export default function LeadLeave() {
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
 
-  // Review state
+  // reviewing tracks per-request state:
+  //   false / undefined = idle
+  //   "loading"         = in-flight
+  //   "done"            = finished (buttons permanently disabled)
   const [reviewing, setReviewing] = useState({});
 
   function handleChange(e) {
@@ -82,14 +84,24 @@ export default function LeadLeave() {
   }
 
   async function handleReview(requestId, action) {
-    setReviewing((p) => ({ ...p, [requestId]: true }));
+    // Prevent duplicate clicks — once loading or done, block entirely
+    if (reviewing[requestId]) return;
+
+    setReviewing((p) => ({ ...p, [requestId]: "loading" }));
     try {
-      const newStatus = action === "approve" ? "pending_admin" : "rejected";
-      await reviewLeaveRequest(requestId, newStatus, uid);
+      // reviewLeaveRequest(requestId, action, reviewerId)
+      await reviewLeaveRequest(requestId, action, uid);
+      // Mark as done — buttons stay disabled; onSnapshot removes the card anyway
+      setReviewing((p) => ({ ...p, [requestId]: "done" }));
+      setMsg(
+        "✅ Leave request " + (action === "approve" ? "approved — forwarded to Admin." : "rejected."),
+      );
     } catch (err) {
       console.error("Review error:", err);
+      setMsg("❌ Failed to " + action + " request: " + err.message);
+      // Reset only on error so user can retry
+      setReviewing((p) => ({ ...p, [requestId]: false }));
     }
-    setReviewing((p) => ({ ...p, [requestId]: false }));
   }
 
   const myTeam = users.filter(
@@ -99,13 +111,16 @@ export default function LeadLeave() {
   const bal = userProfile?.leaveBalance || {};
   const ent = userProfile?.leaveEntitlement || {};
 
+  // Extra safety: only render pending_lead requests (LeaveContext already filters, but guard here too)
+  const pendingTeamRequests = teamRequests.filter((r) => r.status === "pending_lead");
+
   return (
     <Layout navItems={LEAD_NAV} panelLabel="Team Lead Panel">
       <div className="page-header">
         <h1 className="page-title">Leave Management</h1>
       </div>
 
-      {/* Leave balance cards (Matches Employee UI) */}
+      {/* Leave balance cards */}
       <div className="leave-balance-row">
         {[
           { type: "casual", label: "Casual Leave", color: "blue" },
@@ -136,74 +151,84 @@ export default function LeadLeave() {
         ))}
       </div>
 
+      {msg && (
+        <div
+          className={msg.startsWith("✅") ? "form-success" : "form-error"}
+          style={{ marginBottom: "1rem" }}
+        >
+          {msg}
+        </div>
+      )}
+
       <div className="two-col-layout">
-        {/* Team Leave Requests Panel */}
+        {/* Team Leave Requests Panel — pending_lead only */}
         <div className="dashboard-card">
           <div className="card-header">
             <h3 className="card-title">Team Leave Requests</h3>
             <span className="status-pill status-pill--amber">
-              {teamRequests.length} pending
+              {pendingTeamRequests.length} pending
             </span>
           </div>
 
           {teamLoading ? (
             <div className="card-loading">Loading…</div>
-          ) : teamRequests.length === 0 ? (
+          ) : pendingTeamRequests.length === 0 ? (
             <div className="card-empty">
               No pending leave requests from your team.
             </div>
           ) : (
             <div className="leave-requests-list">
-              {teamRequests.map((r) => (
-                <div key={r.id} className="leave-request-item">
-                  <div className="leave-request-header">
-                    <span className="leave-request-name">{r.displayName}</span>
-                    <span className={`status-pill status-pill--amber`}>
-                      {r.status}
-                    </span>
+              {pendingTeamRequests.map((r) => {
+                const isLoading = reviewing[r.id] === "loading";
+                const isDone = reviewing[r.id] === "done";
+                const isDisabled = isLoading || isDone;
+
+                return (
+                  <div key={r.id} className="leave-request-item">
+                    <div className="leave-request-header">
+                      <span className="leave-request-name">{r.displayName}</span>
+                      <span className="status-pill status-pill--amber">
+                        Pending Review
+                      </span>
+                    </div>
+                    <div className="leave-request-type">
+                      {r.leaveType.charAt(0).toUpperCase() + r.leaveType.slice(1)}{" "}
+                      Leave
+                    </div>
+                    <div className="leave-request-dates">
+                      📅 {r.fromDate} → {r.toDate} ({r.totalDays} day
+                      {r.totalDays > 1 ? "s" : ""})
+                    </div>
+                    <div className="leave-request-reason">{r.reason}</div>
+                    <div className="leave-request-actions">
+                      <button
+                        onClick={() => handleReview(r.id, "approve")}
+                        disabled={isDisabled}
+                        className="btn-success-sm"
+                        style={{ cursor: isDisabled ? "not-allowed" : "pointer" }}
+                      >
+                        {isLoading ? "Processing…" : isDone ? "Done" : "Approve"}
+                      </button>
+                      <button
+                        onClick={() => handleReview(r.id, "reject")}
+                        disabled={isDisabled}
+                        className="btn-danger-sm"
+                        style={{ cursor: isDisabled ? "not-allowed" : "pointer" }}
+                      >
+                        {isLoading ? "Processing…" : isDone ? "Done" : "Reject"}
+                      </button>
+                    </div>
                   </div>
-                  <div className="leave-request-type">
-                    {r.leaveType.charAt(0).toUpperCase() + r.leaveType.slice(1)}{" "}
-                    Leave
-                  </div>
-                  <div className="leave-request-dates">
-                    📅 {r.fromDate} → {r.toDate} ({r.totalDays} day
-                    {r.totalDays > 1 ? "s" : ""})
-                  </div>
-                  <div className="leave-request-reason">{r.reason}</div>
-                  <div className="leave-request-actions">
-                    <button
-                      onClick={() => handleReview(r.id, "approve")}
-                      disabled={reviewing[r.id]}
-                      className="btn-success-sm"
-                    >
-                      {reviewing[r.id] ? "Approving..." : "Approve"}
-                    </button>
-                    <button
-                      onClick={() => handleReview(r.id, "reject")}
-                      disabled={reviewing[r.id]}
-                      className="btn-danger-sm"
-                    >
-                      {reviewing[r.id] ? "Rejecting..." : "Reject"}
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
           {/* Apply Leave Form */}
           <div className="form-card">
             <h3 className="form-card-title">Apply for Leave</h3>
-            {msg && (
-              <div
-                className={msg.startsWith("✅") ? "form-success" : "form-error"}
-              >
-                {msg}
-              </div>
-            )}
             <form onSubmit={handleSubmit}>
               <div className="form-group">
                 <label>Leave Type *</label>
@@ -302,7 +327,11 @@ export default function LeadLeave() {
                               : "amber"
                         }`}
                       >
-                        {r.status}
+                        {r.status === "pending_lead"
+                          ? "Pending Lead"
+                          : r.status === "pending_admin"
+                            ? "Pending Admin"
+                            : r.status}
                       </span>
                     </div>
                     <div className="leave-history-dates">
