@@ -16,7 +16,6 @@ import {
   onSnapshot,
   getDocs,
   startAfter,
-  Timestamp,
 } from "firebase/firestore";
 import { db } from "../firebase/config";
 
@@ -55,12 +54,6 @@ export function MeetingProvider({ children }) {
     return today.toISOString().split("T")[0];
   };
 
-  const getTomorrowStr = () => {
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    return tomorrow.toISOString().split("T")[0];
-  };
-
   // ── Today's meetings listener (realtime) ──
   useEffect(() => {
     const today = getTodayStr();
@@ -84,10 +77,8 @@ export function MeetingProvider({ children }) {
     const today = getTodayStr();
     const q = query(
       collection(db, "meetings"),
-      where("date", ">=", today),
-      orderBy("date", "asc"),
+      where("date", "==", today),
       orderBy("startTime", "asc"),
-      limit(10), // Next 10 upcoming meetings
     );
 
     const unsub = onSnapshot(q, (snap) => {
@@ -147,7 +138,7 @@ export function MeetingProvider({ children }) {
     if (!userId) {
       setUserMeetings([]);
       setUserMeetingsLoading(false);
-      return () => {};
+      return () => { };
     }
 
     setUserMeetingsLoading(true);
@@ -156,7 +147,7 @@ export function MeetingProvider({ children }) {
     const q = query(
       collection(db, "meetings"),
       where("participants", "array-contains", userId),
-      where("date", ">=", today),
+      where("date", "==", today),
       orderBy("date", "asc"),
       orderBy("startTime", "asc"),
     );

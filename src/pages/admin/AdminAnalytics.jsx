@@ -1,8 +1,12 @@
 // src/pages/admin/AdminAnalytics.jsx
-import React, { useEffect, useMemo } from "react";
+import React, { useMemo } from "react";
 import Layout from "../../components/common/Layout";
 import { ADMIN_NAV } from "../../utils/navigation";
-import { useAllUsers, useAllMonthlyAttendance, useAllLeaveRequests } from "../../hooks/useFirestore";
+import {
+  useAllUsers,
+  useAllLeaveRequests,
+  useAllMonthlyAttendance,
+} from "../../hooks/useFirestore";
 import {
   MetricCard,
   WeeklyAttendanceChart,
@@ -12,10 +16,7 @@ import {
   WorkforceBreakdown,
   LeaveSummaryWidget,
 } from "../../components/analytics/AnalyticsWidgets";
-import {
-  useShifts,
-  useAllShiftAssignments,
-} from "../../hooks/useFirestoreExtensions";
+import { useShifts, useAllShiftAssignments } from "../../hooks/useFirestoreExtensions";
 
 const DEPARTMENTS = [
   "Engineering",
@@ -49,16 +50,17 @@ function formatWeekLabel(date) {
   return date.toLocaleDateString("en-US", { weekday: "short" }).slice(0, 3);
 }
 
-const AdminAnalytics = React.memo(function AdminAnalytics() {
+export default function AdminAnalytics() {
   const today = new Date();
   const year = today.getFullYear();
   const month = today.getMonth() + 1;
 
   const { data: users, loading: usersLoading } = useAllUsers();
-  const { data: attendance, loading: attendanceLoading } = useAllMonthlyAttendance(year, month);
   const { data: leaveRequests, loading: leaveLoading } = useAllLeaveRequests();
   const { data: shifts, loading: shiftsLoading } = useShifts();
   const { data: shiftAssignments, loading: assignmentsLoading } = useAllShiftAssignments();
+  const { data: attendance, loading: attendanceLoading } =
+    useAllMonthlyAttendance(year, month);
 
   const activeEmployees = useMemo(
     () => users.filter((user) => user.isActive),
@@ -179,30 +181,17 @@ const AdminAnalytics = React.memo(function AdminAnalytics() {
   }, [leaveRequests]);
 
   const shiftDistribution = useMemo(() => {
-    return shifts
-      .map((s) => ({
-        name: s.name,
-        value: shiftAssignments.filter((a) => a.shiftId === s.id).length,
-      }))
-      .filter((s) => s.value > 0);
+    return shifts.map(s => ({
+      name: s.name,
+      value: shiftAssignments.filter(a => a.shiftId === s.id).length
+    })).filter(s => s.value > 0);
   }, [shifts, shiftAssignments]);
 
   const workforceStats = useMemo(() => {
     const total = activeEmployees.length;
-    const active = attendance.filter(
-      (a) =>
-        a.date === formatDateKey(today) &&
-        (a.status === "present" || a.mode === "remote"),
-    ).length;
-    const leave = leaveRequests.filter(
-      (r) =>
-        r.status === "approved" &&
-        r.fromDate <= formatDateKey(today) &&
-        r.toDate >= formatDateKey(today),
-    ).length;
-    const remote = attendance.filter(
-      (a) => a.date === formatDateKey(today) && a.mode === "remote",
-    ).length;
+    const active = attendance.filter(a => a.date === formatDateKey(today) && (a.status === "present" || a.mode === "remote")).length;
+    const leave = leaveRequests.filter(r => r.status === "approved" && r.fromDate <= formatDateKey(today) && r.toDate >= formatDateKey(today)).length;
+    const remote = attendance.filter(a => a.date === formatDateKey(today) && a.mode === "remote").length;
     return { total, active, leave, remote };
   }, [activeEmployees, attendance, leaveRequests, today]);
 
@@ -210,23 +199,18 @@ const AdminAnalytics = React.memo(function AdminAnalytics() {
     const types = ["Sick", "Casual", "Emergency", "Other"];
     const colors = ["#F87171", "#3B82F6", "#FBBF24", "#6B7280"];
     return types.map((type, i) => {
-      const count = leaveRequests.filter((r) => r.leaveType === type).length;
+      const count = leaveRequests.filter(r => r.leaveType === type).length;
       const total = leaveRequests.length || 1;
       return {
         type,
         count,
         percentage: (count / total) * 100,
-        color: colors[i],
+        color: colors[i]
       };
     });
   }, [leaveRequests]);
 
-  const loading =
-    usersLoading ||
-    leaveLoading ||
-    attendanceLoading ||
-    shiftsLoading ||
-    assignmentsLoading;
+  const loading = usersLoading || leaveLoading || attendanceLoading || shiftsLoading || assignmentsLoading;
 
   return (
     <Layout navItems={ADMIN_NAV} panelLabel="Admin Panel">
@@ -239,13 +223,7 @@ const AdminAnalytics = React.memo(function AdminAnalytics() {
         </div>
       </div>
 
-      <div
-        className="summary-grid"
-        style={{
-          gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-          marginBottom: "1.25rem",
-        }}
-      >
+      <div className="summary-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", marginBottom: "1.25rem" }}>
         <MetricCard
           title="Active Employees"
           value={activeEmployees.length}
@@ -268,33 +246,16 @@ const AdminAnalytics = React.memo(function AdminAnalytics() {
         />
       </div>
 
-      <div
-        className="analytics-grid"
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(400px, 1fr))",
-          gap: "1.25rem",
-          marginBottom: "1.25rem",
-        }}
-      >
+      <div className="analytics-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(400px, 1fr))", gap: "1.25rem", marginBottom: "1.25rem" }}>
         <AttendanceTrendChart data={weeklyData} loading={loading} />
         <ShiftDistributionChart data={shiftDistribution} loading={loading} />
       </div>
 
-      <div
-        className="analytics-grid"
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
-          gap: "1.25rem",
-        }}
-      >
+      <div className="analytics-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "1.25rem" }}>
         <WorkforceBreakdown stats={workforceStats} loading={loading} />
         <DepartmentBreakdownChart data={deptData} loading={loading} />
         <LeaveSummaryWidget data={leaveSummaryData} loading={loading} />
       </div>
     </Layout>
   );
-});
-
-export default AdminAnalytics;
+}
