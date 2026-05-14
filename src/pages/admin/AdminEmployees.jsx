@@ -66,7 +66,10 @@ export default function AdminEmployees() {
   const [creating, setCreating] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [createErr, setCreateErr] = useState("");
-  const [createOk, setCreateOk] = useState("");
+const [createOk, setCreateOk] = useState("");
+const [fieldErrors, setFieldErrors] = useState({});
+const [showPassword, setShowPassword] = useState(false);
+const [showAdminPassword, setShowAdminPassword] = useState(false);
   const [searchQ, setSearchQ] = useState("");
   const [filterRole, setFilterRole] = useState("all");
 
@@ -97,9 +100,51 @@ export default function AdminEmployees() {
   function handleChange(e) {
     setFormData((p) => ({ ...p, [e.target.name]: e.target.value }));
   }
+  function validateForm() {
+  const errors = {};
 
-  async function handleCreate(e) {
-    e.preventDefault();
+  // Full Name
+  if (!formData.displayName.trim()) {
+    errors.displayName = "Full name is required";
+  } else if (
+    !/^[A-Za-z ]+$/.test(formData.displayName)
+  ) {
+    errors.displayName =
+      "Name should contain only letters and spaces";
+  }
+
+  // Email
+  if (!formData.email.trim()) {
+    errors.email = "Email is required";
+  } else if (
+    !/^[A-Za-z0-9@._-]+$/.test(formData.email)
+  ) {
+    errors.email =
+      "Email contains invalid characters";
+  } else if (
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)
+  ) {
+    errors.email =
+      "Enter a valid email address";
+  }
+
+  // Password
+  if (!formData.password.trim()) {
+    errors.password = "Password is required";
+  } else if (formData.password.length < 6) {
+    errors.password =
+      "Password must be at least 6 characters";
+  }
+
+  setFieldErrors(errors);
+
+  return Object.keys(errors).length === 0;
+}
+
+async function handleCreate(e) {
+  e.preventDefault();
+
+  if (!validateForm()) return;
     setCreateErr("");
     setCreateOk("");
     if (!adminPassword) {
@@ -250,36 +295,115 @@ export default function AdminEmployees() {
             <div className="form-group">
               <label>Full Name *</label>
               <input
-                name="displayName"
-                value={formData.displayName}
-                onChange={handleChange}
-                required
-                placeholder="Rahul Kumar"
-              />
+  name="displayName"
+  value={formData.displayName}
+  onChange={(e) => {
+    const value = e.target.value.replace(
+      /[^A-Za-z ]/g,
+      ""
+    );
+
+    setFormData((p) => ({
+      ...p,
+      displayName: value,
+    }));
+  }}
+  required
+  placeholder="Rahul Kumar"
+  className={
+    fieldErrors.displayName
+      ? "input-error"
+      : ""
+  }
+/>
+
+{fieldErrors.displayName && (
+  <span className="form-error">
+    {fieldErrors.displayName}
+  </span>
+)}
             </div>
+           <div className="form-group">
+  <label>Email *</label>
+
+  <input
+    name="email"
+    type="text"
+    value={formData.email}
+    onChange={(e) => {
+      setFormData((p) => ({
+        ...p,
+        email: e.target.value,
+      }));
+    }}
+    placeholder="abcd@gmail.com"
+  />
+</div>
+  
             <div className="form-group">
-              <label>Email *</label>
-              <input
-                name="email"
-                type="email"
-                value={formData.email}
-                onChange={handleChange}
-                required
-                placeholder="rahul@company.in"
-              />
-            </div>
-            <div className="form-group">
-              <label>Password for new user * (min 6 chars)</label>
-              <input
-                name="password"
-                type="password"
-                value={formData.password}
-                onChange={handleChange}
-                required
-                minLength={6}
-                placeholder="New user's login password"
-              />
-            </div>
+  <label>
+    Password for new user *
+    (min 6 chars)
+  </label>
+
+  <div className="input-with-icon">
+    <input
+      name="password"
+      type={
+        showPassword
+          ? "text"
+          : "password"
+      }
+      value={formData.password}
+      onChange={handleChange}
+      required
+      minLength={6}
+      placeholder="New user's login password"
+      className={
+        fieldErrors.password
+          ? "input-error"
+          : ""
+      }
+    />
+
+    <button
+      type="button"
+      className="input-icon-btn"
+      onClick={() =>
+        setShowPassword((v) => !v)
+      }
+    >
+      {showPassword ? (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="20"
+          height="20"
+          fill="currentColor"
+          viewBox="0 0 16 16"
+        >
+          <path d="M13.359 11.238C15.06 9.72 16 8 16 8s-3-5.5-8-5.5a7.028 7.028 0 0 0-2.79.588l.77.771A5.944 5.944 0 0 1 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13.134 13.134 0 0 1 14.828 8c-.058.087-.122.183-.195.288-.335.48-.83 1.12-1.465 1.755-.165.165-.337.328-.517.486l.708.709z" />
+          <path d="M3.35 5.47c-.18.16-.353.322-.518.487A13.134 13.134 0 0 0 1.172 8l.195.288c.335.48.83 1.12 1.465 1.755C4.121 11.332 5.881 12.5 8 12.5c.716 0 1.39-.133 2.02-.36l.77.772A7.029 7.029 0 0 1 8 13.5C3 13.5 0 8 0 8s.939-1.721 2.641-3.238l.708.709zm10.296 8.884-12-12 .708-.708 12 12-.708.708z" />
+        </svg>
+      ) : (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 576 512"
+          width="20"
+          height="20"
+          fill="currentColor"
+        >
+          <path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32z" />
+        </svg>
+      )}
+    </button>
+  </div>
+
+  {fieldErrors.password && (
+    <span className="form-error">
+      {fieldErrors.password}
+    </span>
+  )}
+</div>
             <div className="form-group">
               <label>Employee ID (leave blank to auto-generate)</label>
               <input
@@ -353,13 +477,74 @@ export default function AdminEmployees() {
               <label>
                 Your (Admin) Password * — required to confirm account creation
               </label>
-              <input
-                type="password"
-                value={adminPassword}
-                onChange={(e) => setAdminPassword(e.target.value)}
-                required
-                placeholder="Your login password"
-              />
+              <div className="input-with-icon">
+  <input
+    type={
+      showAdminPassword
+        ? "text"
+        : "password"
+    }
+    value={adminPassword}
+    onChange={(e) =>
+      setAdminPassword(
+        e.target.value
+      )
+    }
+    required
+    placeholder="Your login password"
+  />
+
+  <button
+    type="button"
+    className="input-icon-btn"
+    onClick={() =>
+      setShowAdminPassword(
+        (v) => !v
+      )
+    }
+  >
+    {
+  showAdminPassword ? (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+      strokeWidth={1.5}
+      stroke="currentColor"
+      width="18"
+      height="18"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M3.98 8.223A10.477 10.477 0 0 0 1.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.451 10.451 0 0 1 12 4.5c4.756 0 8.773 3.162 10.065 7.498a10.522 10.522 0 0 1-4.293 5.774M6.228 6.228 3 3m3.228 3.228 3.65 3.65m7.894 7.894L21 21m-3.228-3.228-3.65-3.65m0 0a3 3 0 1 0-4.243-4.243m4.242 4.242L9.88 9.88"
+      />
+    </svg>
+  ) : (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+      strokeWidth={1.5}
+      stroke="currentColor"
+      width="18"
+      height="18"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z"
+      />
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
+      />
+    </svg>
+  )
+}
+  </button>
+</div>
             </div>
             <div className="form-group form-group--full">
               <button type="submit" className="btn-primary" disabled={creating}>

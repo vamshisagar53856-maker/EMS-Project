@@ -161,6 +161,7 @@ export function EmployeeMeetings() {
       ) : todayMeetingsFiltered.length === 0 ? (
         <div className="card-empty" style={{ marginTop: "2rem" }}>
           <div
+<<<<<<< Updated upstream
             style={{
               fontSize: "2rem",
               marginBottom: "0.5rem",
@@ -168,6 +169,32 @@ export function EmployeeMeetings() {
           >
             📅
           </div>
+=======
+  style={{
+    marginBottom: "0.5rem",
+    display: "flex",
+    justifyContent: "center",
+    alignItems: "center",
+  }}
+>
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    strokeWidth={1.5}
+    stroke="currentColor"
+    width="32"
+    height="32"
+  >
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5"
+    />
+  </svg>
+</div>
+
+>>>>>>> Stashed changes
           No meetings scheduled for today.
         </div>
       ) : (
@@ -217,11 +244,82 @@ export function EmployeeMeetings() {
                 </div>
 
                 <div className="meeting-card-meta">
-                  <span>
-                    📅 {m.date} · ⏰ {m.time}
-                  </span>
+                  <span
+  style={{
+    display: "flex",
+    alignItems: "center",
+    gap: "6px",
+    flexWrap: "wrap",
+  }}
+>
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    strokeWidth={1.5}
+    stroke="currentColor"
+    width="14"
+    height="14"
+  >
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5"
+    />
+  </svg>
 
+<<<<<<< Updated upstream
                   <span>👤 {m.scheduledByName}</span>
+=======
+  {m.date}
+
+  <span>·</span>
+
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    strokeWidth={1.5}
+    stroke="currentColor"
+    width="14"
+    height="14"
+  >
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
+    />
+  </svg>
+
+  {m.time}
+</span>
+
+<span
+  style={{
+    display: "flex",
+    alignItems: "center",
+    gap: "6px",
+  }}
+>
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    strokeWidth={1.5}
+    stroke="currentColor"
+    width="14"
+    height="14"
+  >
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z"
+    />
+  </svg>
+
+  {m.scheduledByName}
+</span>
+>>>>>>> Stashed changes
                 </div>
 
                 {m.agenda && <p className="meeting-card-agenda">{m.agenda}</p>}
@@ -238,9 +336,32 @@ export function EmployeeMeetings() {
                     // EXPIRED
                     if (status === "expired") {
                       return (
-                        <span className="meeting-link-expired">
-                          🔒 Meeting Ended
-                        </span>
+                        <span
+  className="meeting-link-expired"
+  style={{
+    display: "flex",
+    alignItems: "center",
+    gap: "6px",
+  }}
+>
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    strokeWidth={1.5}
+    stroke="currentColor"
+    width="14"
+    height="14"
+  >
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z"
+    />
+  </svg>
+
+  Meeting Ended
+</span>
                       );
                     }
 
@@ -318,6 +439,7 @@ export function EmployeeMeetings() {
       )}
 
       {/* INFO NOTE */}
+<<<<<<< Updated upstream
       <div
         style={{
           marginTop: "1.5rem",
@@ -332,6 +454,9 @@ export function EmployeeMeetings() {
         ℹ️ Only today's meetings are shown here. Past and upcoming meetings are
         managed by your admin or team lead.
       </div>
+=======
+        
+>>>>>>> Stashed changes
     </Layout>
   );
 }

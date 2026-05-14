@@ -3839,7 +3839,7 @@ textarea {
   transition: width 0.5s ease;
 }
 .att-progress-bar--blue {
-  background: var(--blue, #3b82f6);
+  background: var(--blue, #1B4B31);
 }
 
 /* Recent Attendance */
@@ -4014,3 +4014,49 @@ textarea {
   }
 }
 
+.input-error {
+  border: 1px solid #dc2626 !important;
+  background: #fef2f2;
+}
+
+.form-error {
+  display: block;
+  color: #dc2626;
+  font-size: 0.75rem;
+  margin-top: 0.35rem;
+  font-weight: 500;
+}
+
+.input-with-icon {
+  position: relative;
+}
+
+.input-with-icon input {
+  width: 100%;
+  padding-right: 42px;
+}
+
+.input-icon-btn {
+  position: absolute;
+  right: 10px;
+  top: 52%;
+  transform: translateY(-50%);
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.att-tab-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+}
+
+.att-tab-btn svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  display: block;
+  margin-top: -1px;
+}

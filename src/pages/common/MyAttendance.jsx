@@ -380,87 +380,156 @@ export default function MyAttendance() {
           </select>
 
           <button
-            className="btn-primary"
-            onClick={() => {
-              if (
-                exportType === "pdf"
-              ) {
-                exportPDF();
-              } else {
-                exportCSV();
-              }
-            }}
-          >
-            📥 Download
-          </button>
+  className="btn-primary"
+  onClick={() => {
+    if (exportType === "pdf") {
+      exportPDF();
+    } else {
+      exportCSV();
+    }
+  }}
+  style={{
+    display: "flex",
+    alignItems: "center",
+    gap: "0.5rem",
+  }}
+>
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+    strokeWidth={1.5}
+    stroke="currentColor"
+    width="18"
+    height="18"
+  >
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3"
+    />
+  </svg>
+
+  Download
+</button>
         </div>
       </div>
 
       {/* KPI */}
       <div className="kpi-grid">
         <div className="kpi-card kpi-card--blue">
-          <div className="kpi-icon">
-            📅
-          </div>
+  <div className="kpi-icon">
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+      strokeWidth={1.5}
+      stroke="currentColor"
+      width="24"
+      height="24"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5"
+      />
+    </svg>
+  </div>
 
-          <div className="kpi-body">
-            <span className="kpi-value">
-              {stats.present}
-            </span>
+  <div className="kpi-body">
+    <span className="kpi-value">{stats.present}</span>
 
-            <span className="kpi-label">
-              Days Present
-            </span>
-          </div>
-        </div>
+    <span className="kpi-label">
+      Days Present
+    </span>
+  </div>
+</div>
 
-        <div className="kpi-card kpi-card--red">
-          <div className="kpi-icon">
-            ❌
-          </div>
+<div className="kpi-card kpi-card--red">
+  <div className="kpi-icon">
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+      strokeWidth={1.5}
+      stroke="currentColor"
+      width="24"
+      height="24"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M6 18 18 6M6 6l12 12"
+      />
+    </svg>
+  </div>
 
-          <div className="kpi-body">
-            <span className="kpi-value">
-              {stats.absent}
-            </span>
+  <div className="kpi-body">
+    <span className="kpi-value">{stats.absent}</span>
 
-            <span className="kpi-label">
-              Days Absent
-            </span>
-          </div>
-        </div>
+    <span className="kpi-label">
+      Days Absent
+    </span>
+  </div>
+</div>
 
-        <div className="kpi-card kpi-card--amber">
-          <div className="kpi-icon">
-            🌴
-          </div>
+<div className="kpi-card kpi-card--amber">
+  <div className="kpi-icon">
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+      strokeWidth={1.5}
+      stroke="currentColor"
+      width="24"
+      height="24"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9"
+      />
+    </svg>
+  </div>
 
-          <div className="kpi-body">
-            <span className="kpi-value">
-              {stats.leaves}
-            </span>
+  <div className="kpi-body">
+    <span className="kpi-value">{stats.leaves}</span>
 
-            <span className="kpi-label">
-              Leaves Taken
-            </span>
-          </div>
-        </div>
+    <span className="kpi-label">
+      Leaves Taken
+    </span>
+  </div>
+</div>
 
-        <div className="kpi-card kpi-card--green">
-          <div className="kpi-icon">
-            📈
-          </div>
+<div className="kpi-card kpi-card--green">
+  <div className="kpi-icon">
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+      strokeWidth={1.5}
+      stroke="currentColor"
+      width="24"
+      height="24"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M7.5 14.25v2.25m3-4.5v4.5m3-6.75v6.75m3-9v9M6 20.25h12A2.25 2.25 0 0 0 20.25 18V6A2.25 2.25 0 0 0 18 3.75H6A2.25 2.25 0 0 0 3.75 6v12A2.25 2.25 0 0 0 6 20.25Z"
+      />
+    </svg>
+  </div>
 
-          <div className="kpi-body">
-            <span className="kpi-value">
-              {stats.rate}%
-            </span>
+  <div className="kpi-body">
+    <span className="kpi-value">
+      {stats.rate}%
+    </span>
 
-            <span className="kpi-label">
-              Attendance Rate
-            </span>
-          </div>
-        </div>
+    <span className="kpi-label">
+      Attendance Rate
+    </span>
+  </div>
+</div>
       </div>
 
       {/* FILTERS + HISTORY */}

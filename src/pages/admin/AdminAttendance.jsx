@@ -342,20 +342,91 @@ export default function AdminAttendance() {
 
       {/* ── Tab bar ──────────────────────────────────────── */}
       <div className="att-tab-bar">
-        {[
-          { key: "today", label: "📋 Today" },
-          { key: "date", label: "📅 By Date" },
-          { key: "monthly", label: "📊 Monthly Report" },
-        ].map(({ key, label }) => (
-          <button
-            key={key}
-            className={`att-tab-btn ${tab === key ? "att-tab-btn--active" : ""}`}
-            onClick={() => setTab(key)}
+  {[
+    {
+      key: "today",
+      label: (
+        <>
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            fill="none"
+            viewBox="0 0 24 24"
+            strokeWidth={1.5}
+            stroke="currentColor"
+            width="18"
+            height="18"
+            style={{ marginRight: "6px" }}
           >
-            {label}
-          </button>
-        ))}
-      </div>
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5"
+            />
+          </svg>
+          Today
+        </>
+      ),
+    },
+
+    {
+      key: "date",
+      label: (
+        <>
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            fill="none"
+            viewBox="0 0 24 24"
+            strokeWidth={1.5}
+            stroke="currentColor"
+            width="18"
+            height="18"
+            style={{ marginRight: "6px" }}
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5"
+            />
+          </svg>
+          By Date
+        </>
+      ),
+    },
+
+    {
+      key: "monthly",
+      label: (
+        <>
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            fill="none"
+            viewBox="0 0 24 24"
+            strokeWidth={1.5}
+            stroke="currentColor"
+            width="20"
+            height="20"
+            style={{ marginRight: "6px" }}
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M7.5 14.25v2.25m3-4.5v4.5m3-6.75v6.75m3-9v9M6 20.25h12A2.25 2.25 0 0 0 20.25 18V6A2.25 2.25 0 0 0 18 3.75H6A2.25 2.25 0 0 0 3.75 6v12A2.25 2.25 0 0 0 6 20.25Z"
+            />
+          </svg>
+          Monthly Report
+        </>
+      ),
+    },
+  ].map(({ key, label }) => (
+    <button
+      key={key}
+      className={`att-tab-btn ${tab === key ? "att-tab-btn--active" : ""}`}
+      onClick={() => setTab(key)}
+    >
+      {label}
+    </button>
+  ))}
+</div>
 
       {/* ════════════════════════════════════════════════════
           TAB 1: TODAY
@@ -582,33 +653,103 @@ export default function AdminAttendance() {
           {!mLoad && !uLoad && (
             <div className="kpi-grid" style={{ marginTop: "1rem" }}>
               <KpiChip
-                label="Total Employees"
-                value={monthlyReport.length}
-                color="blue"
-                icon="👥"
-              />
-              <KpiChip
-                label="Avg Attendance"
-                value={
-                  monthlyReport.length > 0
-                    ? `${Math.round(monthlyReport.reduce((s, r) => s + r.attendRate, 0) / monthlyReport.length)}%`
-                    : "—"
-                }
-                color="green"
-                icon="📈"
-              />
-              <KpiChip
-                label="Work Days"
-                value={getWorkDaysInMonth(selYear, selMonth)}
-                color="amber"
-                icon="📅"
-              />
-              <KpiChip
-                label="Total Late"
-                value={monthlyReport.reduce((s, r) => s + r.lateDays, 0)}
-                color="red"
-                icon="⏰"
-              />
+  label="Total Employees"
+  value={monthlyReport.length}
+  color="blue"
+  icon={
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+      strokeWidth={1.5}
+      stroke="currentColor"
+      width="18"
+      height="18"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z"
+      />
+    </svg>
+  }
+/>
+
+<KpiChip
+  label="Avg Attendance"
+  value={
+    monthlyReport.length > 0
+      ? `${Math.round(
+          monthlyReport.reduce((s, r) => s + r.attendRate, 0) /
+            monthlyReport.length
+        )}%`
+      : "—"
+  }
+  color="green"
+  icon={
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+      strokeWidth={1.5}
+      stroke="currentColor"
+      width="18"
+      height="18"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M7.5 14.25v2.25m3-4.5v4.5m3-6.75v6.75m3-9v9M6 20.25h12A2.25 2.25 0 0 0 20.25 18V6A2.25 2.25 0 0 0 18 3.75H6A2.25 2.25 0 0 0 3.75 6v12A2.25 2.25 0 0 0 6 20.25Z"
+      />
+    </svg>
+  }
+/>
+
+<KpiChip
+  label="Work Days"
+  value={getWorkDaysInMonth(selYear, selMonth)}
+  color="amber"
+  icon={
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+      strokeWidth={1.5}
+      stroke="currentColor"
+      width="18"
+      height="18"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5"
+      />
+    </svg>
+  }
+/>
+
+<KpiChip
+  label="Total Late"
+  value={monthlyReport.reduce((s, r) => s + r.lateDays, 0)}
+  color="red"
+  icon={
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+      strokeWidth={1.5}
+      stroke="currentColor"
+      width="18"
+      height="18"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
+      />
+    </svg>
+  }
+/>
             </div>
           )}
 

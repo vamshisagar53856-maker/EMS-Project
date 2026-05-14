@@ -58,47 +58,136 @@ export default function LeadDashboard() {
 
       {/* KPI row */}
       <div className="kpi-grid">
-        <div className="kpi-card kpi-card--blue">
-          <div className="kpi-icon">📅</div>
-          <div className="kpi-body">
-            <span className="kpi-value">{presentDays}</span>
-            <span className="kpi-label">Team Present</span>
-            <span className="kpi-sub">Today</span>
-          </div>
-        </div>
-        <div className="kpi-card kpi-card--green">
-          <div className="kpi-icon">📈</div>
-          <div className="kpi-body">
-            <span className="kpi-value">{attendRate}%</span>
-            <span className="kpi-label">Attendance Rate</span>
-            <span className="kpi-sub">Today</span>
-          </div>
-        </div>
-        <div className="kpi-card kpi-card--amber">
-          <div className="kpi-icon">✅</div>
-          <div className="kpi-body">
-            <span className="kpi-value">{pendingTasks}</span>
-            <span className="kpi-label">Team Pending Tasks</span>
-            <span className="kpi-sub">{completedTasks} completed</span>
-          </div>
-        </div>
-        <div className="kpi-card kpi-card--purple">
-          <div className="kpi-icon">⏳</div>
-          <div className="kpi-body">
-            <span className="kpi-value">{pendingApprovals}</span>
-            <span className="kpi-label">Pending Leaves</span>
-            <span className="kpi-sub">Awaiting review</span>
-          </div>
-        </div>
-        <div className="kpi-card kpi-card--blue">
-          <div className="kpi-icon">🌴</div>
-          <div className="kpi-body">
-            <span className="kpi-value">{teamOnLeave}</span>
-            <span className="kpi-label">Team on Leave</span>
-            <span className="kpi-sub">Today</span>
-          </div>
-        </div>
-      </div>
+  <div className="kpi-card kpi-card--blue">
+    <div className="kpi-icon">
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        fill="none"
+        viewBox="0 0 24 24"
+        strokeWidth={1.5}
+        stroke="currentColor"
+        width="22"
+        height="22"
+      >
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5"
+        />
+      </svg>
+    </div>
+
+    <div className="kpi-body">
+      <span className="kpi-value">{presentDays}</span>
+      <span className="kpi-label">Team Present</span>
+      <span className="kpi-sub">Today</span>
+    </div>
+  </div>
+
+  <div className="kpi-card kpi-card--green">
+    <div className="kpi-icon">
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        fill="none"
+        viewBox="0 0 24 24"
+        strokeWidth={1.5}
+        stroke="currentColor"
+        width="22"
+        height="22"
+      >
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M7.5 14.25v2.25m3-4.5v4.5m3-6.75v6.75m3-9v9M6 20.25h12A2.25 2.25 0 0 0 20.25 18V6A2.25 2.25 0 0 0 18 3.75H6A2.25 2.25 0 0 0 3.75 6v12A2.25 2.25 0 0 0 6 20.25Z"
+        />
+      </svg>
+    </div>
+
+    <div className="kpi-body">
+      <span className="kpi-value">{attendRate}%</span>
+      <span className="kpi-label">Attendance Rate</span>
+      <span className="kpi-sub">Today</span>
+    </div>
+  </div>
+
+  <div className="kpi-card kpi-card--amber">
+    <div className="kpi-icon">
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        fill="none"
+        viewBox="0 0 24 24"
+        strokeWidth={1.5}
+        stroke="currentColor"
+        width="22"
+        height="22"
+      >
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
+        />
+      </svg>
+    </div>
+
+    <div className="kpi-body">
+      <span className="kpi-value">{pendingTasks}</span>
+      <span className="kpi-label">Team Pending Tasks</span>
+      <span className="kpi-sub">{completedTasks} completed</span>
+    </div>
+  </div>
+
+  <div className="kpi-card kpi-card--purple">
+    <div className="kpi-icon">
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        fill="none"
+        viewBox="0 0 24 24"
+        strokeWidth={1.5}
+        stroke="currentColor"
+        width="22"
+        height="22"
+      >
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
+        />
+      </svg>
+    </div>
+
+    <div className="kpi-body">
+      <span className="kpi-value">{pendingApprovals}</span>
+      <span className="kpi-label">Pending Leaves</span>
+      <span className="kpi-sub">Awaiting review</span>
+    </div>
+  </div>
+
+  <div className="kpi-card kpi-card--blue">
+    <div className="kpi-icon">
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        fill="none"
+        viewBox="0 0 24 24"
+        strokeWidth={1.5}
+        stroke="currentColor"
+        width="22"
+        height="22"
+      >
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9"
+        />
+      </svg>
+    </div>
+
+    <div className="kpi-body">
+      <span className="kpi-value">{teamOnLeave}</span>
+      <span className="kpi-label">Team on Leave</span>
+      <span className="kpi-sub">Today</span>
+    </div>
+  </div>
+</div>
 
       <div className="dashboard-grid">
         {/* Attendance widget */}
