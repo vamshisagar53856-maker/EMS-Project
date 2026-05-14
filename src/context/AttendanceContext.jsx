@@ -17,6 +17,12 @@ import {
   getDocs,
   startAfter,
   Timestamp,
+  addDoc,
+  updateDoc,
+  doc,
+  serverTimestamp,
+  arrayUnion,
+  increment,
 } from "firebase/firestore";
 import { db } from "../firebase/config";
 
@@ -60,6 +66,276 @@ export function AttendanceProvider({ children }) {
       end: end.toISOString().split("T")[0],
     };
   };
+
+  // ── Optimistic update functions ─────────────────────────
+  const optimisticCheckIn = useCallback(
+    async (userProfile, mode = "office", shiftStartTime = "09:00") => {
+      const userId = userProfile?.uid || userProfile?.id;
+      if (!userId)
+        throw new Error("Validation Error: Missing user identifier.");
+
+      const today = getTodayStr();
+      const now = Timestamp.now();
+
+      // Weekend check
+      const dayOfWeek = new Date().getDay();
+      if (dayOfWeek === 0 || dayOfWeek === 6) {
+        throw new Error("Attendance is disabled on weekends.");
+      }
+
+      // Prevent double check-in
+      const existing = todayAttendance.find(
+        (r) => r.userId === userId && r.date === today,
+      );
+      if (existing) {
+        throw new Error("You have already checked in today.");
+      }
+
+      // Late detection
+      const checkInDate = now.toDate();
+      const [shiftHour, shiftMin] = shiftStartTime.split(":").map(Number);
+      const threshold = new Date(checkInDate);
+      threshold.setHours(shiftHour, shiftMin, 0, 0);
+      const isLate = checkInDate > threshold;
+      const lateByMins = isLate
+        ? Math.floor((checkInDate - threshold) / 60000)
+        : 0;
+
+      // Create optimistic record
+      const optimisticRecord = {
+        id: `temp-${Date.now()}`, // Temporary ID
+        userId: userId,
+        employeeId: userProfile.employeeId || "",
+        displayName: userProfile.displayName || "",
+        department: userProfile.department || "",
+        teamId: userProfile.teamId || null,
+        date: today,
+        checkIn: now,
+        checkOut: null,
+        hoursWorked: 0,
+        status: "present",
+        mode,
+        isLate,
+        lateByMinutes: lateByMins,
+        shiftStartTime,
+        breaks: [],
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
+      // Optimistically add to state
+      setTodayAttendance((prev) => [...prev, optimisticRecord]);
+
+      try {
+        // Perform Firebase operation
+        await addDoc(collection(db, "attendance"), {
+          userId: userId,
+          employeeId: userProfile.employeeId || "",
+          displayName: userProfile.displayName || "",
+          department: userProfile.department || "",
+          teamId: userProfile.teamId || null,
+          date: today,
+          checkIn: now,
+          checkOut: null,
+          hoursWorked: 0,
+          status: "present",
+          mode,
+          isLate,
+          lateByMinutes: lateByMins,
+          shiftStartTime,
+          breaks: [],
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        // Rollback on error
+        setTodayAttendance((prev) =>
+          prev.filter((r) => r.id !== optimisticRecord.id),
+        );
+        throw error;
+      }
+    },
+    [todayAttendance],
+  );
+
+  const optimisticCheckOut = useCallback(
+    async (attendanceId, checkInTimestamp) => {
+      // Weekend check
+      const dayOfWeek = new Date().getDay();
+      if (dayOfWeek === 0 || dayOfWeek === 6) {
+        throw new Error("Attendance is disabled on weekends.");
+      }
+
+      const now = Timestamp.now();
+      const msWorked = now.toDate() - checkInTimestamp.toDate();
+      const hoursWorked = Math.round((msWorked / 3_600_000) * 100) / 100;
+
+      // Optimistically update the record
+      setTodayAttendance((prev) =>
+        prev.map((record) => {
+          if (record.id === attendanceId) {
+            return {
+              ...record,
+              checkOut: now,
+              hoursWorked,
+              status: "checked-out",
+              updatedAt: serverTimestamp(),
+            };
+          }
+          return record;
+        }),
+      );
+
+      try {
+        await updateDoc(doc(db, "attendance", attendanceId), {
+          checkOut: now,
+          hoursWorked,
+          status: "checked-out",
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        // Rollback on error
+        setTodayAttendance((prev) =>
+          prev.map((record) => {
+            if (record.id === attendanceId) {
+              return {
+                ...record,
+                checkOut: null,
+                hoursWorked: 0,
+                status: "present",
+              };
+            }
+            return record;
+          }),
+        );
+        throw error;
+      }
+    },
+    [],
+  );
+
+  const optimisticStartBreak = useCallback(async (attendanceId, breakType) => {
+    // Weekend check
+    const dayOfWeek = new Date().getDay();
+    if (dayOfWeek === 0 || dayOfWeek === 6) {
+      throw new Error("Attendance is disabled on weekends.");
+    }
+
+    const now = Timestamp.now();
+    const breakRecord = {
+      breakType,
+      startTime: now,
+      endTime: null,
+      duration: 0,
+    };
+
+    // Optimistically update
+    setTodayAttendance((prev) =>
+      prev.map((record) => {
+        if (record.id === attendanceId) {
+          return {
+            ...record,
+            breaks: [...(record.breaks || []), breakRecord],
+            status: "on-break",
+            updatedAt: serverTimestamp(),
+          };
+        }
+        return record;
+      }),
+    );
+
+    try {
+      await updateDoc(doc(db, "attendance", attendanceId), {
+        breaks: arrayUnion(breakRecord),
+        status: "on-break",
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      // Rollback
+      setTodayAttendance((prev) =>
+        prev.map((record) => {
+          if (record.id === attendanceId) {
+            return {
+              ...record,
+              breaks: (record.breaks || []).filter((b) => b !== breakRecord),
+              status: "present",
+            };
+          }
+          return record;
+        }),
+      );
+      throw error;
+    }
+  }, []);
+
+  const optimisticEndBreak = useCallback(
+    async (attendanceId) => {
+      // Weekend check
+      const dayOfWeek = new Date().getDay();
+      if (dayOfWeek === 0 || dayOfWeek === 6) {
+        throw new Error("Attendance is disabled on weekends.");
+      }
+
+      // Find the record and active break
+      const record = todayAttendance.find((r) => r.id === attendanceId);
+      if (!record) throw new Error("Attendance record not found");
+
+      const breaks = record.breaks || [];
+      const activeBreakIdx = breaks.findIndex((b) => !b.endTime);
+      if (activeBreakIdx === -1) throw new Error("No active break found");
+
+      const activeBreak = breaks[activeBreakIdx];
+      const now = Timestamp.now();
+      const msDuration = now.toDate() - activeBreak.startTime.toDate();
+      const durationMins = Math.round(msDuration / 60000);
+
+      const updatedBreaks = [...breaks];
+      updatedBreaks[activeBreakIdx] = {
+        ...activeBreak,
+        endTime: now,
+        duration: durationMins,
+      };
+
+      // Optimistically update
+      setTodayAttendance((prev) =>
+        prev.map((record) => {
+          if (record.id === attendanceId) {
+            return {
+              ...record,
+              breaks: updatedBreaks,
+              status: "present",
+              updatedAt: serverTimestamp(),
+            };
+          }
+          return record;
+        }),
+      );
+
+      try {
+        await updateDoc(doc(db, "attendance", attendanceId), {
+          breaks: updatedBreaks,
+          status: "present",
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        // Rollback
+        setTodayAttendance((prev) =>
+          prev.map((record) => {
+            if (record.id === attendanceId) {
+              return {
+                ...record,
+                breaks: breaks, // Restore original breaks
+                status: "on-break",
+              };
+            }
+            return record;
+          }),
+        );
+        throw error;
+      }
+    },
+    [todayAttendance],
+  );
 
   // ── Today's attendance listener (single realtime subscription) ──
   useEffect(() => {
@@ -162,6 +438,12 @@ export function AttendanceProvider({ children }) {
       userAttendance,
       userAttendanceLoading,
       subscribeToUserAttendance,
+
+      // Optimistic write operations
+      checkIn: optimisticCheckIn,
+      checkOut: optimisticCheckOut,
+      startBreak: optimisticStartBreak,
+      endBreak: optimisticEndBreak,
     }),
     [
       todayAttendance,
@@ -173,6 +455,10 @@ export function AttendanceProvider({ children }) {
       userAttendance,
       userAttendanceLoading,
       subscribeToUserAttendance,
+      optimisticCheckIn,
+      optimisticCheckOut,
+      optimisticStartBreak,
+      optimisticEndBreak,
     ],
   );
 

@@ -1,82 +1,96 @@
 // src/pages/lead/LeadTeam.jsx
+// Team Lead can VIEW their team and REMOVE a member (unassign from team).
+// Adding members is an ADMIN-ONLY operation — that form has been removed.
+// When a member is removed, their open tasks and pending leave requests
+// for this team are also cleaned up to prevent orphan data.
+
 import React, { useState } from "react";
-import { useAuth } from "../../context/AuthContext";
 import { useLeadData } from "../../context/LeadContext";
 import { LEAD_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
-import { doc, updateDoc, serverTimestamp } from "firebase/firestore";
+import {
+  doc,
+  updateDoc,
+  writeBatch,
+  collection,
+  query,
+  where,
+  getDocs,
+  serverTimestamp,
+} from "firebase/firestore";
 import { db } from "../../firebase/config";
+import { useAuth } from "../../context/AuthContext";
 
 export default function LeadTeam() {
-  const { userProfile, signup } = useAuth();
+  const { userProfile } = useAuth();
   const { members, membersLoading: loading } = useLeadData();
-
-  const [showForm, setShowForm] = useState(false);
-  const [formData, setFormData] = useState({
-    displayName: "",
-    email: "",
-    password: "",
-    designation: "",
-    employeeId: "",
-  });
-  const [adminPassword, setAdminPassword] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [createErr, setCreateErr] = useState("");
-  const [createOk, setCreateOk] = useState("");
-
-  function handleChange(e) {
-    setFormData((p) => ({ ...p, [e.target.name]: e.target.value }));
-  }
-
-  async function handleCreate(e) {
-    e.preventDefault();
-    setCreateErr("");
-    setCreateOk("");
-    if (!adminPassword) {
-      setCreateErr("Enter your own password to confirm this action.");
-      return;
-    }
-    if (!userProfile?.uid) {
-      setCreateErr("Your profile is still loading. Please try again.");
-      return;
-    }
-    setCreating(true);
-    try {
-      await signup({
-        email: formData.email,
-        password: formData.password,
-        displayName: formData.displayName,
-        role: "employee",
-        department: userProfile.department || "General",
-        designation: formData.designation,
-        employeeId: formData.employeeId,
-        teamId: userProfile.uid,
-        adminEmail: userProfile.email,
-        adminPassword,
-      });
-      setCreateOk(`✅ ${formData.displayName} added to your team!`);
-      setFormData({
-        displayName: "",
-        email: "",
-        password: "",
-        designation: "",
-        employeeId: "",
-      });
-      setAdminPassword("");
-      setShowForm(false);
-    } catch (err) {
-      setCreateErr(err.message || "Failed to create user.");
-    }
-    setCreating(false);
-  }
+  const [removing, setRemoving] = useState({});
+  const [msg, setMsg] = useState("");
 
   async function handleRemove(member) {
-    if (!window.confirm(`Remove ${member.displayName} from your team?`)) return;
-    await updateDoc(doc(db, "users", member.uid), {
-      teamId: null,
-      managerId: null,
-      updatedAt: serverTimestamp(),
-    });
+    if (
+      !window.confirm(
+        `Remove ${member.displayName} from your team?\n\nThis will also unassign their open tasks and cancel pending leave requests.`,
+      )
+    )
+      return;
+
+    setRemoving((p) => ({ ...p, [member.uid]: true }));
+    setMsg("");
+
+    try {
+      const batch = writeBatch(db);
+
+      // 1. Unassign user from team
+      batch.update(doc(db, "users", member.uid), {
+        teamId: null,
+        teamLeadId: null,
+        managerId: null,
+        updatedAt: serverTimestamp(),
+      });
+
+      // 2. Cancel their pending leave requests for this team
+      const leaveSnap = await getDocs(
+        query(
+          collection(db, "leaveRequests"),
+          where("userId", "==", member.uid),
+          where("status", "in", ["pending_lead", "pending_admin"]),
+        ),
+      );
+      leaveSnap.forEach((d) => {
+        batch.update(d.ref, {
+          status: "rejected",
+          rejectedBy: userProfile.uid,
+          rejectedAt: serverTimestamp(),
+          rejectedReason: "Employee transferred/removed from team",
+          updatedAt: serverTimestamp(),
+        });
+      });
+
+      // 3. Unassign open tasks (set assignedTo null so they don't become orphans)
+      const taskSnap = await getDocs(
+        query(
+          collection(db, "tasks"),
+          where("assignedTo", "==", member.uid),
+          where("status", "in", ["pending", "in_progress"]),
+        ),
+      );
+      taskSnap.forEach((d) => {
+        batch.update(d.ref, {
+          assignedTo: null,
+          assignedToName: `[Removed] ${member.displayName}`,
+          updatedAt: serverTimestamp(),
+        });
+      });
+
+      await batch.commit();
+      setMsg(`✅ ${member.displayName} removed from your team.`);
+    } catch (err) {
+      console.error("[LeadTeam] remove error:", err);
+      setMsg(`❌ Failed to remove member: ${err.message}`);
+    }
+
+    setRemoving((p) => ({ ...p, [member.uid]: false }));
   }
 
   return (
@@ -89,127 +103,24 @@ export default function LeadTeam() {
             {members.length !== 1 ? "s" : ""}
           </p>
         </div>
-        <button
-          className="btn-primary"
-          onClick={() => {
-            setShowForm(!showForm);
-            setCreateErr("");
-            setCreateOk("");
-          }}
-        >
-          {showForm ? "✕ Cancel" : "+ Add Member"}
-        </button>
+        {/* NOTE: Adding members is an Admin-only action.
+            Ask your Admin to assign employees to your team. */}
       </div>
 
-      {/* Success message */}
-      {createOk && (
-        <div className="form-success" style={{ marginBottom: "1rem" }}>
-          {createOk}
+      {msg && (
+        <div
+          className={msg.startsWith("✅") ? "form-success" : "form-error"}
+          style={{ marginBottom: "1rem" }}
+        >
+          {msg}
         </div>
       )}
 
-      {/* Create form */}
-      {showForm && (
-        <div className="form-card" style={{ marginBottom: "1.5rem" }}>
-          <h3 className="form-card-title">Add New Team Member</h3>
-          <p className="text-muted" style={{ marginBottom: "1rem" }}>
-            This will create a new employee account directly under your team in
-            the <strong>{userProfile?.department}</strong> department.
-          </p>
-          {createErr && <div className="form-error">{createErr}</div>}
-          <form onSubmit={handleCreate} className="form-grid">
-            <div className="form-group">
-              <label>Full Name *</label>
-              <input
-                name="displayName"
-                value={formData.displayName}
-                onChange={handleChange}
-                required
-                placeholder="Ravi Kumar"
-              />
-            </div>
-            <div className="form-group">
-              <label>Email *</label>
-              <input
-                name="email"
-                type="email"
-                value={formData.email}
-                onChange={handleChange}
-                required
-                placeholder="ravi@company.in"
-              />
-            </div>
-            <div className="form-group">
-              <label>Password for new user * (min 6 chars)</label>
-              <input
-                name="password"
-                type="password"
-                value={formData.password}
-                onChange={handleChange}
-                required
-                minLength={6}
-                placeholder="New user's login password"
-              />
-            </div>
-            <div className="form-group">
-              <label>Employee ID (leave blank to auto-generate)</label>
-              <input
-                name="employeeId"
-                value={formData.employeeId}
-                onChange={handleChange}
-                placeholder="e.g. EMP-099"
-              />
-            </div>
-            <div className="form-group">
-              <label>Designation</label>
-              <input
-                name="designation"
-                value={formData.designation}
-                onChange={handleChange}
-                placeholder="e.g. Junior Developer"
-              />
-            </div>
-            <div className="form-group">
-              <label>Department</label>
-              <input
-                value={userProfile?.department || ""}
-                disabled
-                style={{ opacity: 0.6 }}
-              />
-            </div>
-            <div
-              className="form-group form-group--full"
-              style={{
-                borderTop: "1px solid var(--border)",
-                paddingTop: "1rem",
-              }}
-            >
-              <label>
-                Your Password * — required to confirm account creation
-              </label>
-              <input
-                type="password"
-                value={adminPassword}
-                onChange={(e) => setAdminPassword(e.target.value)}
-                required
-                placeholder="Your login password"
-              />
-            </div>
-            <div className="form-group form-group--full">
-              <button type="submit" className="btn-primary" disabled={creating}>
-                {creating ? "Creating account…" : "Add to My Team"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Team members table */}
       {loading ? (
         <div className="card-loading">Loading team…</div>
       ) : members.length === 0 ? (
         <div className="card-empty" style={{ marginTop: "2rem" }}>
-          No team members yet. Click "+ Add Member" to get started.
+          No team members yet. Contact your Admin to assign employees to your team.
         </div>
       ) : (
         <div className="data-table-wrap">
@@ -266,8 +177,10 @@ export default function LeadTeam() {
                     <button
                       className="btn-ghost-sm"
                       onClick={() => handleRemove(m)}
+                      disabled={!!removing[m.uid]}
+                      style={{ cursor: removing[m.uid] ? "not-allowed" : "pointer" }}
                     >
-                      Remove
+                      {removing[m.uid] ? "Removing…" : "Remove"}
                     </button>
                   </td>
                 </tr>

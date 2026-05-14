@@ -16,6 +16,9 @@ import {
   getDocs,
   limit,
   startAfter,
+  updateDoc,
+  doc,
+  serverTimestamp,
 } from "firebase/firestore";
 import { db } from "../firebase/config";
 
@@ -37,6 +40,58 @@ export function TaskProvider({ children }) {
   const [allTasksLoading, setAllTasksLoading] = useState(false);
   const [allTasksLastDoc, setAllTasksLastDoc] = useState(null);
   const [allTasksHasMore, setAllTasksHasMore] = useState(true);
+
+  // ── Optimistic update functions ─────────────────────────
+  const optimisticUpdateTaskStatus = useCallback(
+    async (taskId, newStatus) => {
+      // Find the task in allTasks and update it optimistically
+      const task = allTasks.find((t) => t.id === taskId);
+      if (!task) {
+        throw new Error("Task not found");
+      }
+
+      // Optimistically update the task status
+      setAllTasks((prev) =>
+        prev.map((t) =>
+          t.id === taskId
+            ? { ...t, status: newStatus, updatedAt: serverTimestamp() }
+            : t,
+        ),
+      );
+
+      // Also update teamTasks if it exists there
+      setTeamTasks((prev) =>
+        prev.map((t) =>
+          t.id === taskId
+            ? { ...t, status: newStatus, updatedAt: serverTimestamp() }
+            : t,
+        ),
+      );
+
+      // Also update userTasks if it exists there
+      setUserTasks((prev) =>
+        prev.map((t) =>
+          t.id === taskId
+            ? { ...t, status: newStatus, updatedAt: serverTimestamp() }
+            : t,
+        ),
+      );
+
+      try {
+        await updateDoc(doc(db, "tasks", taskId), {
+          status: newStatus,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        // Rollback on error
+        setAllTasks((prev) => prev.map((t) => (t.id === taskId ? task : t)));
+        setTeamTasks((prev) => prev.map((t) => (t.id === taskId ? task : t)));
+        setUserTasks((prev) => prev.map((t) => (t.id === taskId ? task : t)));
+        throw error;
+      }
+    },
+    [allTasks, teamTasks, userTasks],
+  );
 
   const subscribeToTeamTasks = useCallback((leadId) => {
     if (!leadId) {
@@ -128,6 +183,7 @@ export function TaskProvider({ children }) {
       allTasksLoading,
       allTasksHasMore,
       loadAllTasks,
+      updateTaskStatus: optimisticUpdateTaskStatus,
     }),
     [
       teamTasks,
@@ -140,6 +196,7 @@ export function TaskProvider({ children }) {
       allTasksLoading,
       allTasksHasMore,
       loadAllTasks,
+      optimisticUpdateTaskStatus,
     ],
   );
 

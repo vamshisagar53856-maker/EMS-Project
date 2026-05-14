@@ -14,8 +14,9 @@ import {
   orderBy,
   limit,
   onSnapshot,
-  getDocs,
-  startAfter,
+  updateDoc,
+  doc,
+  serverTimestamp,
 } from "firebase/firestore";
 import { db } from "../firebase/config";
 
@@ -28,49 +29,44 @@ export function useLeave() {
   return ctx;
 }
 
+// ── Unified status flow ────────────────────────
+// PENDING_LEAD   → employee submitted, awaiting team lead
+// PENDING_ADMIN  → lead approved (or no lead), awaiting admin
+// APPROVED       → admin approved ✅
+// REJECTED       → rejected at any stage ❌
+
 // ── Provider ───────────────────────────────────
 export function LeaveProvider({ children }) {
-  // Pending leave requests - realtime for approvals
   const [pendingRequests, setPendingRequests] = useState([]);
   const [pendingLoading, setPendingLoading] = useState(true);
 
-  // Approved leaves for today - realtime dashboard counter
   const [todayApprovedLeavesCount, setTodayApprovedLeavesCount] = useState(0);
-  const [todayApprovedLeavesLoading, setTodayApprovedLeavesLoading] =
-    useState(true);
+  const [todayApprovedLeavesLoading, setTodayApprovedLeavesLoading] = useState(true);
 
-  // All leave requests - paginated for admin/lead views
   const [allRequests, setAllRequests] = useState([]);
-  const [allRequestsLoading, setAllRequestsLoading] = useState(false);
-  const [allRequestsHasMore, setAllRequestsHasMore] = useState(true);
-  const [allRequestsLastDoc, setAllRequestsLastDoc] = useState(null);
+  const [allRequestsLoading, setAllRequestsLoading] = useState(true);
 
-  // Team leave requests - for leads
   const [teamRequests, setTeamRequests] = useState([]);
   const [teamRequestsLoading, setTeamRequestsLoading] = useState(true);
 
-  // User leave requests - for employees
   const [userRequests, setUserRequests] = useState([]);
   const [userRequestsLoading, setUserRequestsLoading] = useState(true);
 
-  // ── Pending leave requests listener (realtime) ──
+  // ── Pending listener — pending_lead + pending_admin ──
   useEffect(() => {
     const q = query(
       collection(db, "leaveRequests"),
-      where("status", "==", "pending"),
+      where("status", "in", ["pending_lead", "pending_admin"]),
       orderBy("createdAt", "desc"),
     );
-
     const unsub = onSnapshot(q, (snap) => {
-      const data = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setPendingRequests(data);
+      setPendingRequests(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       setPendingLoading(false);
     });
-
     return unsub;
   }, []);
 
-  // ── Today's approved leaves counter (realtime) ──
+  // ── Today approved leaves counter ──
   useEffect(() => {
     const today = new Date().toISOString().split("T")[0];
     const q = query(
@@ -79,134 +75,180 @@ export function LeaveProvider({ children }) {
       where("fromDate", "<=", today),
       where("toDate", ">=", today),
     );
-
     const unsub = onSnapshot(q, (snap) => {
       setTodayApprovedLeavesCount(snap.size);
       setTodayApprovedLeavesLoading(false);
     });
-
     return unsub;
   }, []);
 
-  // ── Load all leave requests (paginated, one-time fetch) ──
-  const loadAllRequests = useCallback(
-    async (reset = false) => {
-      if (reset) {
-        setAllRequests([]);
-        setAllRequestsLastDoc(null);
-        setAllRequestsHasMore(true);
-      }
+  // ── All requests — realtime for admin ──
+  useEffect(() => {
+    const q = query(
+      collection(db, "leaveRequests"),
+      orderBy("createdAt", "desc"),
+      limit(200),
+    );
+    const unsub = onSnapshot(q, (snap) => {
+      setAllRequests(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setAllRequestsLoading(false);
+    });
+    return unsub;
+  }, []);
 
-      setAllRequestsLoading(true);
-
-      let q = query(
-        collection(db, "leaveRequests"),
-        orderBy("createdAt", "desc"),
-        limit(20), // Load 20 at a time
-      );
-
-      if (!reset && allRequestsLastDoc) {
-        q = query(q, startAfter(allRequestsLastDoc));
-      }
-
-      try {
-        const snap = await getDocs(q);
-        const data = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-
-        if (reset) {
-          setAllRequests(data);
-        } else {
-          setAllRequests((prev) => [...prev, ...data]);
-        }
-
-        setAllRequestsLastDoc(snap.docs[snap.docs.length - 1] || null);
-        setAllRequestsHasMore(snap.docs.length === 20);
-      } catch (error) {
-        console.error("Error loading all leave requests:", error);
-      } finally {
-        setAllRequestsLoading(false);
-      }
-    },
-    [allRequestsLastDoc],
-  );
-
-  // ── Team leave requests listener ──
+  // ── Team requests — ONLY pending_lead (lead's action queue) ──
   const subscribeToTeamRequests = useCallback((leadId) => {
     if (!leadId) {
       setTeamRequests([]);
       setTeamRequestsLoading(false);
       return () => {};
     }
-
     setTeamRequestsLoading(true);
     const q = query(
       collection(db, "leaveRequests"),
       where("teamLeadId", "==", leadId),
+      where("status", "==", "pending_lead"),
       orderBy("createdAt", "desc"),
       limit(50),
     );
-
     const unsub = onSnapshot(q, (snap) => {
-      const data = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setTeamRequests(data);
+      setTeamRequests(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       setTeamRequestsLoading(false);
     });
-
     return unsub;
   }, []);
 
-  // ── User leave requests listener ──
+  // ── User requests ──
   const subscribeToUserRequests = useCallback((userId) => {
     if (!userId) {
       setUserRequests([]);
       setUserRequestsLoading(false);
       return () => {};
     }
-
     setUserRequestsLoading(true);
     const q = query(
       collection(db, "leaveRequests"),
       where("userId", "==", userId),
       orderBy("createdAt", "desc"),
     );
-
     const unsub = onSnapshot(q, (snap) => {
-      const data = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setUserRequests(data);
+      setUserRequests(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       setUserRequestsLoading(false);
     });
-
     return unsub;
   }, []);
 
-  // ── Context value ────────────────────────────
+  // ── Team Lead review ──
+  // approve → pending_admin | reject → rejected
+  const reviewLeaveRequest = useCallback(
+    async (requestId, action, reviewerId) => {
+      const request = teamRequests.find((r) => r.id === requestId);
+      if (!request) throw new Error("Request not found or already reviewed");
+      if (request.status !== "pending_lead") throw new Error("This request has already been reviewed");
+
+      const newStatus = action === "approve" ? "pending_admin" : "rejected";
+
+      // Optimistic: remove from pending list immediately
+      setTeamRequests((prev) => prev.filter((r) => r.id !== requestId));
+      setPendingRequests((prev) => prev.filter((r) => r.id !== requestId));
+
+      try {
+        const updates = {
+          status: newStatus,
+          reviewedBy: reviewerId,
+          updatedAt: serverTimestamp(),
+        };
+        if (action === "approve") {
+          updates.leadApprovedBy = reviewerId;
+          updates.leadApprovedAt = serverTimestamp();
+        } else {
+          updates.rejectedBy = reviewerId;
+          updates.rejectedAt = serverTimestamp();
+        }
+        await updateDoc(doc(db, "leaveRequests", requestId), updates);
+      } catch (error) {
+        // Rollback
+        setTeamRequests((prev) => [request, ...prev]);
+        setPendingRequests((prev) => [request, ...prev]);
+        throw error;
+      }
+    },
+    [teamRequests],
+  );
+
+  // ── Admin review ──
+  // Handles both pending_admin AND pending_lead (direct/no-lead requests)
+  // approve → approved | reject → rejected
+  const adminReviewLeaveRequest = useCallback(
+    async (requestId, action, adminId) => {
+      const request = allRequests.find((r) => r.id === requestId);
+      if (!request) throw new Error("Request not found");
+
+      const actionable = ["pending_admin", "pending_lead"];
+      if (!actionable.includes(request.status)) {
+        throw new Error("This request has already been finalised");
+      }
+
+      const newStatus = action === "approve" ? "approved" : "rejected";
+
+      // Optimistic update
+      setAllRequests((prev) =>
+        prev.map((r) => (r.id === requestId ? { ...r, status: newStatus } : r)),
+      );
+      setPendingRequests((prev) => prev.filter((r) => r.id !== requestId));
+
+      try {
+        const updates = {
+          status: newStatus,
+          reviewedBy: adminId,
+          updatedAt: serverTimestamp(),
+        };
+        if (action === "approve") {
+          updates.approvedBy = adminId;
+          updates.approvedAt = serverTimestamp();
+          updates.rejectedBy = null;
+          updates.rejectedAt = null;
+        } else {
+          updates.rejectedBy = adminId;
+          updates.rejectedAt = serverTimestamp();
+          updates.approvedBy = null;
+          updates.approvedAt = null;
+        }
+        await updateDoc(doc(db, "leaveRequests", requestId), updates);
+      } catch (error) {
+        // Rollback
+        setAllRequests((prev) =>
+          prev.map((r) => (r.id === requestId ? request : r)),
+        );
+        setPendingRequests((prev) => [request, ...prev]);
+        throw error;
+      }
+    },
+    [allRequests],
+  );
+
   const value = React.useMemo(
     () => ({
-      // Pending requests (realtime)
       pendingRequests,
       pendingLoading,
-
-      // All requests (paginated)
       allRequests,
       allRequestsLoading,
-      allRequestsHasMore,
-      loadAllRequests,
-
-      // Team requests (realtime when subscribed)
       teamRequests,
       teamRequestsLoading,
       subscribeToTeamRequests,
-
-      // User requests (realtime when subscribed)
       userRequests,
       userRequestsLoading,
       subscribeToUserRequests,
       todayApprovedLeavesCount,
       todayApprovedLeavesLoading,
+      reviewLeaveRequest,
+      adminReviewLeaveRequest,
     }),
     [
       pendingRequests,
       pendingLoading,
+      allRequests,
+      allRequestsLoading,
       todayApprovedLeavesCount,
       todayApprovedLeavesLoading,
       teamRequests,
@@ -215,6 +257,8 @@ export function LeaveProvider({ children }) {
       userRequests,
       userRequestsLoading,
       subscribeToUserRequests,
+      reviewLeaveRequest,
+      adminReviewLeaveRequest,
     ],
   );
 

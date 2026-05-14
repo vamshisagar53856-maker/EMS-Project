@@ -1,140 +1,84 @@
 // src/pages/admin/AdminLeave.jsx
-// FIX: Uses useAllLeaveRequests (no constraint args) instead of
-//      useCollection with inline array (which caused remount loops)
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useAuth } from "../../context/AuthContext";
-import { doc, updateDoc, serverTimestamp } from "firebase/firestore";
-import { db } from "../../firebase/config.js";
-import {
-  useAllLeaveRequests,
-  deductLeaveBalance,
-} from "../../hooks/useFirestore";
+import { deductLeaveBalance } from "../../hooks/useFirestore";
+import { useLeave } from "../../context/LeaveContext";
 import { ADMIN_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 
+// Helper: human-readable status label
+function statusLabel(status) {
+  switch (status) {
+    case "pending_lead":   return "Pending Lead";
+    case "pending_admin":  return "Pending Admin";
+    case "approved":       return "Approved";
+    case "rejected":       return "Rejected";
+    default:               return status;
+  }
+}
+
+// Helper: pill colour
+function statusColor(status) {
+  if (status === "approved") return "green";
+  if (status === "rejected") return "red";
+  return "amber";
+}
+
+// Requests that admin can act on
+const ACTIONABLE = ["pending_admin", "pending_lead"];
+
 export default function AdminLeave() {
   const { userProfile } = useAuth();
-  const { data: requests, loading } = useAllLeaveRequests();
-  const [filterStatus, setFilterStatus] = useState("pending_admin");
+  const { allRequests, allRequestsLoading, adminReviewLeaveRequest } = useLeave();
+
+  // Default: show ALL requests
+  const [filterStatus, setFilterStatus] = useState("all");
+
+  // processing[id] = false | "loading" | "done"
   const [processing, setProcessing] = useState({});
-  const [actionMsg, setActionMsg] = useState(""); // feedback message
-  const [actionError, setActionError] = useState(""); // error message
+  const [actionMsg, setActionMsg] = useState("");
+  const [actionError, setActionError] = useState("");
 
-  // 🔹 MIGRATION: Auto-fix incorrectly routed requests and backfill fields
-  useEffect(() => {
-    if (loading || !requests.length) return;
+  // ── Filter logic ──
+  const filtered = allRequests.filter((r) => {
+    if (filterStatus === "all") return true;
+    if (filterStatus === "pending")
+      return r.status === "pending_lead" || r.status === "pending_admin";
+    return r.status === filterStatus;
+  });
 
-    requests.forEach(async (r) => {
-      let needsUpdate = false;
-      const updates = { updatedAt: serverTimestamp() };
-
-      // 1. Correct Status logic
-      if (r.status === "pending_lead") {
-        const role = (r.role || "").toLowerCase();
-        const hasNoLead = !r.teamLeadId && !r.teamId;
-        const isLead =
-          role === "lead" || role === "team_lead" || role === "admin";
-
-        if (isLead || hasNoLead) {
-          console.log("[Migration] Correcting status:", r.id);
-          updates.status = "pending_admin";
-          needsUpdate = true;
-        }
-      }
-
-      // 2. Backfill missing fields for new routing standard
-      if (!r.teamLeadId && r.teamId) {
-        console.log("[Migration] Backfilling teamLeadId:", r.id);
-        updates.teamLeadId = r.teamId;
-        needsUpdate = true;
-      }
-      if (!r.employeeName && r.displayName) {
-        updates.employeeName = r.displayName;
-        needsUpdate = true;
-      }
-      if (!r.role) {
-        updates.role = "employee"; // Default for old requests
-        needsUpdate = true;
-      }
-
-      if (needsUpdate) {
-        try {
-          await updateDoc(doc(db, "leaveRequests", r.id), updates);
-        } catch (err) {
-          console.error("[Migration] Failed to update request:", r.id, err);
-        }
-      }
-    });
-  }, [requests, loading]);
-
-  const filtered = requests.filter(
-    (r) => filterStatus === "all" || r.status === filterStatus,
-  );
+  // ── Pending count (pending_lead + pending_admin) ──
+  const pendingCount = allRequests.filter((r) =>
+    ACTIONABLE.includes(r.status),
+  ).length;
 
   async function handleLeaveAction(request, action) {
     if (!userProfile?.uid) {
-      setActionError(
-        "User profile not ready. Please wait a moment and try again.",
-      );
+      setActionError("User profile not ready. Please wait a moment and try again.");
       return;
     }
+    if (processing[request.id]) return; // Prevent duplicate clicks
 
-    console.log("[AdminLeave] handleLeaveAction clicked", {
-      requestId: request.id,
-      action,
-    });
     setActionMsg("");
     setActionError("");
-    setProcessing((p) => ({ ...p, [request.id]: true }));
+    setProcessing((p) => ({ ...p, [request.id]: "loading" }));
 
     try {
-      const updates = {
-        status: action,
-        reviewedBy: userProfile.uid,
-        updatedAt: serverTimestamp(),
-      };
+      await adminReviewLeaveRequest(request.id, action, userProfile.uid);
 
-      if (action === "approved") {
-        updates.approvedBy = userProfile.uid;
-        updates.approvedAt = serverTimestamp();
-        updates.rejectedBy = null;
-        updates.rejectedAt = null;
-      } else if (action === "rejected") {
-        updates.rejectedBy = userProfile.uid;
-        updates.rejectedAt = serverTimestamp();
-        updates.approvedBy = null;
-        updates.approvedAt = null;
+      if (action === "approve") {
+        await deductLeaveBalance(request.userId, request.leaveType, request.totalDays);
       }
 
-      await updateDoc(doc(db, "leaveRequests", request.id), updates);
-
-      if (action === "approved") {
-        await deductLeaveBalance(
-          request.userId,
-          request.leaveType,
-          request.totalDays,
-        );
-      }
-
-      console.log("[AdminLeave] review success", {
-        requestId: request.id,
-        action,
-      });
+      setProcessing((p) => ({ ...p, [request.id]: "done" }));
       setActionMsg(
-        `${request.displayName}'s leave request has been ${action}. ${
-          filterStatus === "pending"
-            ? 'Switch to "All" to see all records.'
-            : ""
-        }`,
+        `${request.displayName}'s leave has been ${action === "approve" ? "approved ✅" : "rejected ❌"}.`,
       );
     } catch (err) {
-      console.error("[AdminLeave] review error:", err);
-      setActionError(
-        `Failed to ${action} request: ${err.message || "Unknown error"}`,
-      );
+      console.error("[AdminLeave] action error:", err);
+      setActionError(`Failed to ${action} request: ${err.message || "Unknown error"}`);
+      setProcessing((p) => ({ ...p, [request.id]: false }));
     }
-
-    setProcessing((p) => ({ ...p, [request.id]: false }));
   }
 
   return (
@@ -142,12 +86,7 @@ export default function AdminLeave() {
       <div className="page-header">
         <h1 className="page-title">Leave Requests</h1>
         <span className="status-pill status-pill--amber">
-          {
-            requests.filter(
-              (r) => r.status === "pending" || r.status === "pending_admin" || r.status === "pending_lead",
-            ).length
-          }{" "}
-          pending
+          {pendingCount} pending
         </span>
       </div>
 
@@ -167,16 +106,10 @@ export default function AdminLeave() {
             alignItems: "center",
           }}
         >
-          <span>✅ {actionMsg}</span>
+          <span>{actionMsg}</span>
           <button
             onClick={() => setActionMsg("")}
-            style={{
-              background: "none",
-              border: "none",
-              cursor: "pointer",
-              fontSize: "1rem",
-              color: "var(--green-text)",
-            }}
+            style={{ background: "none", border: "none", cursor: "pointer", fontSize: "1rem", color: "var(--green-text)" }}
           >
             ✕
           </button>
@@ -200,34 +133,30 @@ export default function AdminLeave() {
           <span>❌ {actionError}</span>
           <button
             onClick={() => setActionError("")}
-            style={{
-              background: "none",
-              border: "none",
-              cursor: "pointer",
-              fontSize: "1rem",
-              color: "var(--red-text)",
-            }}
+            style={{ background: "none", border: "none", cursor: "pointer", fontSize: "1rem", color: "var(--red-text)" }}
           >
             ✕
           </button>
         </div>
       )}
 
+      {/* Filters — default is "all" */}
       <div className="table-filters">
         <select
           className="filter-select"
           value={filterStatus}
           onChange={(e) => setFilterStatus(e.target.value)}
         >
-          <option value="pending_admin">Pending Admin</option>
+          <option value="all">All Requests</option>
           <option value="pending">Pending</option>
+          <option value="pending_admin">Pending Admin</option>
+          <option value="pending_lead">Pending Lead</option>
           <option value="approved">Approved</option>
           <option value="rejected">Rejected</option>
-          <option value="all">All</option>
         </select>
       </div>
 
-      {loading ? (
+      {allRequestsLoading ? (
         <div className="card-loading">Loading leave requests…</div>
       ) : filtered.length === 0 ? (
         <div className="card-empty">
@@ -249,106 +178,77 @@ export default function AdminLeave() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((r) => (
-                <tr key={r.id}>
-                  <td>
-                    <div className="table-user-cell">
-                      <div className="table-avatar">
-                        {r.displayName?.slice(0, 2).toUpperCase()}
-                      </div>
-                      <div>
-                        <div>{r.displayName}</div>
-                        <div
-                          style={{
-                            fontSize: "0.72rem",
-                            color: "var(--text-muted)",
-                          }}
-                        >
-                          {r.department}
+              {filtered.map((r) => {
+                const isLoading = processing[r.id] === "loading";
+                const isDone = processing[r.id] === "done";
+                const canAct = ACTIONABLE.includes(r.status) && !isDone;
+
+                return (
+                  <tr key={r.id}>
+                    <td>
+                      <div className="table-user-cell">
+                        <div className="table-avatar">
+                          {r.displayName?.slice(0, 2).toUpperCase()}
+                        </div>
+                        <div>
+                          <div>{r.displayName}</div>
+                          <div style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>
+                            {r.department}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </td>
-                  <td style={{ textTransform: "capitalize" }}>{r.leaveType}</td>
-                  <td>{r.fromDate}</td>
-                  <td>{r.toDate}</td>
-                  <td>{r.totalDays}</td>
-                  <td
-                    style={{
-                      maxWidth: "180px",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                    title={r.reason}
-                  >
-                    {r.reason}
-                  </td>
-                  <td>
-                    <span
-                      className={`status-pill status-pill--${
-                        r.status === "approved"
-                          ? "green"
-                          : r.status === "rejected"
-                            ? "red"
-                            : "amber"
-                      }`}
+                    </td>
+                    <td style={{ textTransform: "capitalize" }}>{r.leaveType}</td>
+                    <td>{r.fromDate}</td>
+                    <td>{r.toDate}</td>
+                    <td>{r.totalDays}</td>
+                    <td
+                      style={{
+                        maxWidth: "180px",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                      title={r.reason}
                     >
-                      {r.status}
-                    </span>
-                  </td>
-                  <td>
-                    {r.status === "pending_admin" ? (
-                      <div className="action-btns">
-                        <button
-                          className="btn-success-sm"
-                          onClick={() => handleLeaveAction(r, "approved")}
-                          disabled={!!processing[r.id] || !userProfile?.uid}
-                          style={{
-                            cursor:
-                              processing[r.id] || !userProfile?.uid
-                                ? "not-allowed"
-                                : "pointer",
-                          }}
-                        >
-                          {processing[r.id] ? "…" : "✓ Approve"}
-                        </button>
-                        <button
-                          className="btn-danger-sm"
-                          onClick={() => handleLeaveAction(r, "rejected")}
-                          disabled={!!processing[r.id] || !userProfile?.uid}
-                          style={{
-                            cursor:
-                              processing[r.id] || !userProfile?.uid
-                                ? "not-allowed"
-                                : "pointer",
-                          }}
-                        >
-                          {processing[r.id] ? "…" : "✗ Reject"}
-                        </button>
-                      </div>
-                    ) : r.status === "approved" || r.status === "rejected" ? (
-                      <span
-                        style={{
-                          fontSize: "0.8rem",
-                          color: "var(--text-muted)",
-                        }}
-                      >
-                        Reviewed
+                      {r.reason}
+                    </td>
+                    <td>
+                      <span className={`status-pill status-pill--${statusColor(r.status)}`}>
+                        {statusLabel(r.status)}
                       </span>
-                    ) : (
-                      <span
-                        style={{
-                          fontSize: "0.8rem",
-                          color: "var(--text-muted)",
-                        }}
-                      >
-                        Pending Lead
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td>
+                      {canAct ? (
+                        <div className="action-btns">
+                          <button
+                            className="btn-success-sm"
+                            onClick={() => handleLeaveAction(r, "approve")}
+                            disabled={isLoading || !userProfile?.uid}
+                            style={{ cursor: isLoading ? "not-allowed" : "pointer" }}
+                          >
+                            {isLoading ? "…" : "✓ Approve"}
+                          </button>
+                          <button
+                            className="btn-danger-sm"
+                            onClick={() => handleLeaveAction(r, "reject")}
+                            disabled={isLoading || !userProfile?.uid}
+                            style={{ cursor: isLoading ? "not-allowed" : "pointer" }}
+                          >
+                            {isLoading ? "…" : "✗ Reject"}
+                          </button>
+                        </div>
+                      ) : (
+                        <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+                          {r.status === "approved" || r.status === "rejected"
+                            ? "Reviewed"
+                            : "—"}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

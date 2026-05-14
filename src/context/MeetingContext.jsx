@@ -16,6 +16,11 @@ import {
   onSnapshot,
   getDocs,
   startAfter,
+  updateDoc,
+  doc,
+  arrayUnion,
+  arrayRemove,
+  serverTimestamp,
 } from "firebase/firestore";
 import { db } from "../firebase/config";
 
@@ -54,7 +59,136 @@ export function MeetingProvider({ children }) {
     return today.toISOString().split("T")[0];
   };
 
-  // ── Today's meetings listener (realtime) ──
+  // ── Optimistic update functions ─────────────────────────
+  const optimisticJoinMeeting = useCallback(async (meetingId, userId) => {
+    // Optimistically add user to attendees
+    setTodayMeetings((prev) =>
+      prev.map((meeting) => {
+        if (meeting.id === meetingId) {
+          return {
+            ...meeting,
+            attendees: [...(meeting.attendees || []), userId],
+            updatedAt: serverTimestamp(),
+          };
+        }
+        return meeting;
+      }),
+    );
+
+    setUpcomingMeetings((prev) =>
+      prev.map((meeting) => {
+        if (meeting.id === meetingId) {
+          return {
+            ...meeting,
+            attendees: [...(meeting.attendees || []), userId],
+            updatedAt: serverTimestamp(),
+          };
+        }
+        return meeting;
+      }),
+    );
+
+    try {
+      await updateDoc(doc(db, "meetings", meetingId), {
+        attendees: arrayUnion(userId),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      // Rollback
+      setTodayMeetings((prev) =>
+        prev.map((meeting) => {
+          if (meeting.id === meetingId) {
+            return {
+              ...meeting,
+              attendees: (meeting.attendees || []).filter(
+                (id) => id !== userId,
+              ),
+            };
+          }
+          return meeting;
+        }),
+      );
+
+      setUpcomingMeetings((prev) =>
+        prev.map((meeting) => {
+          if (meeting.id === meetingId) {
+            return {
+              ...meeting,
+              attendees: (meeting.attendees || []).filter(
+                (id) => id !== userId,
+              ),
+            };
+          }
+          return meeting;
+        }),
+      );
+      throw error;
+    }
+  }, []);
+
+  const optimisticLeaveMeeting = useCallback(async (meetingId, userId) => {
+    // Optimistically remove user from attendees
+    setTodayMeetings((prev) =>
+      prev.map((meeting) => {
+        if (meeting.id === meetingId) {
+          return {
+            ...meeting,
+            attendees: (meeting.attendees || []).filter((id) => id !== userId),
+            updatedAt: serverTimestamp(),
+          };
+        }
+        return meeting;
+      }),
+    );
+
+    setUpcomingMeetings((prev) =>
+      prev.map((meeting) => {
+        if (meeting.id === meetingId) {
+          return {
+            ...meeting,
+            attendees: (meeting.attendees || []).filter((id) => id !== userId),
+            updatedAt: serverTimestamp(),
+          };
+        }
+        return meeting;
+      }),
+    );
+
+    try {
+      await updateDoc(doc(db, "meetings", meetingId), {
+        attendees: arrayRemove(userId),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      // Rollback
+      setTodayMeetings((prev) =>
+        prev.map((meeting) => {
+          if (meeting.id === meetingId) {
+            return {
+              ...meeting,
+              attendees: [...(meeting.attendees || []), userId],
+            };
+          }
+          return meeting;
+        }),
+      );
+
+      setUpcomingMeetings((prev) =>
+        prev.map((meeting) => {
+          if (meeting.id === meetingId) {
+            return {
+              ...meeting,
+              attendees: [...(meeting.attendees || []), userId],
+            };
+          }
+          return meeting;
+        }),
+      );
+      throw error;
+    }
+  }, []);
+
+  // ── Today's meetings listener (single realtime subscription) ──
   useEffect(() => {
     const today = getTodayStr();
     const q = query(
@@ -66,24 +200,8 @@ export function MeetingProvider({ children }) {
     const unsub = onSnapshot(q, (snap) => {
       const data = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       setTodayMeetings(data);
+      setUpcomingMeetings(data); // Same data for both
       setTodayMeetingsLoading(false);
-    });
-
-    return unsub;
-  }, []);
-
-  // ── Upcoming meetings listener (realtime) ──
-  useEffect(() => {
-    const today = getTodayStr();
-    const q = query(
-      collection(db, "meetings"),
-      where("date", "==", today),
-      orderBy("startTime", "asc"),
-    );
-
-    const unsub = onSnapshot(q, (snap) => {
-      const data = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setUpcomingMeetings(data);
       setUpcomingLoading(false);
     });
 
@@ -138,7 +256,7 @@ export function MeetingProvider({ children }) {
     if (!userId) {
       setUserMeetings([]);
       setUserMeetingsLoading(false);
-      return () => { };
+      return () => {};
     }
 
     setUserMeetingsLoading(true);
@@ -182,6 +300,10 @@ export function MeetingProvider({ children }) {
       userMeetings,
       userMeetingsLoading,
       subscribeToUserMeetings,
+
+      // Optimistic write operations
+      joinMeeting: optimisticJoinMeeting,
+      leaveMeeting: optimisticLeaveMeeting,
     }),
     [
       todayMeetings,
@@ -195,6 +317,8 @@ export function MeetingProvider({ children }) {
       userMeetings,
       userMeetingsLoading,
       subscribeToUserMeetings,
+      optimisticJoinMeeting,
+      optimisticLeaveMeeting,
     ],
   );
 

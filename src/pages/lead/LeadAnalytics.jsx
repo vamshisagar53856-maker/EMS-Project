@@ -1,13 +1,12 @@
 // src/pages/lead/LeadAnalytics.jsx
+// Optimized: uses team-scoped hooks (useTeamMonthlyAttendance) instead
+// of useAllMonthlyAttendance + useAllLeaveRequests which fetched the
+// entire org's data.  Members and leaves come from LeadContext.
 import React, { useMemo } from "react";
-import { useAuth } from "../../context/AuthContext";
 import Layout from "../../components/common/Layout";
 import { LEAD_NAV } from "../../utils/navigation";
-import {
-  useTeamMembers,
-  useAllMonthlyAttendance,
-  useAllLeaveRequests,
-} from "../../hooks/useFirestore";
+import { useLeadData } from "../../context/LeadContext";
+import { useTeamMonthlyAttendance } from "../../hooks/useFirestore";
 import {
   MetricCard,
   AttendanceTrendChart,
@@ -38,83 +37,56 @@ function formatWeekLabel(date) {
 }
 
 export default function LeadAnalytics() {
-  const { userProfile } = useAuth();
-  const leadId = userProfile?.uid;
   const today = new Date();
   const year = today.getFullYear();
   const month = today.getMonth() + 1;
 
-  const { data: teamMembers, loading: teamLoading } = useTeamMembers(leadId);
-  const { data: leaveRequests, loading: leaveLoading } = useAllLeaveRequests();
+  // Members + all team leaves come from context — no new listeners created
+  const { members, allLeaves, membersLoading, allLeavesLoading } = useLeadData();
+
+  const memberIds = useMemo(() => members.map((m) => m.uid), [members]);
+
+  // Monthly attendance scoped to this team only
   const { data: attendance, loading: attendanceLoading } =
-    useAllMonthlyAttendance(year, month);
+    useTeamMonthlyAttendance(memberIds, year, month);
 
-  const teamMemberIds = useMemo(
-    () => new Set(teamMembers.map((member) => member.uid)),
-    [teamMembers],
-  );
-
-  const teamAttendance = useMemo(
-    () => attendance.filter((item) => teamMemberIds.has(item.userId)),
-    [attendance, teamMemberIds],
-  );
-
-  const teamLeaveRequests = useMemo(
-    () => leaveRequests.filter((request) => request.teamId === leadId),
-    [leaveRequests, leadId],
-  );
+  const todayIso = formatDateKey(today);
 
   const weekDays = useMemo(() => {
     const list = [];
     for (let i = 6; i >= 0; i -= 1) {
       const date = new Date(today);
       date.setDate(today.getDate() - i);
-      list.push({
-        iso: formatDateKey(date),
-        label: formatWeekLabel(date),
-      });
+      list.push({ iso: formatDateKey(date), label: formatWeekLabel(date) });
     }
     return list;
-  }, [today]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [todayIso]);
 
   const weeklyData = useMemo(() => {
     return weekDays.map((day) => {
-      const dailyRecords = teamAttendance.filter(
-        (item) => item.date === day.iso,
-      );
+      const dailyRecords = attendance.filter((item) => item.date === day.iso);
       const present = dailyRecords.filter(
         (item) => item.mode !== "remote" && item.status === "present",
       ).length;
-      const remote = dailyRecords.filter(
-        (item) => item.mode === "remote",
-      ).length;
+      const remote = dailyRecords.filter((item) => item.mode === "remote").length;
       const leave = Math.max(
         0,
         dailyRecords.filter((item) => item.status === "leave").length +
-          teamLeaveRequests.filter(
-            (request) =>
-              request.status === "approved" &&
-              request.fromDate <= day.iso &&
-              request.toDate >= day.iso,
+          allLeaves.filter(
+            (r) =>
+              r.status === "approved" &&
+              r.fromDate <= day.iso &&
+              r.toDate >= day.iso,
           ).length,
       );
-      const absent = Math.max(0, teamMembers.length - present - remote - leave);
-      return {
-        day: day.label,
-        present,
-        remote,
-        leave,
-        absent,
-      };
+      const absent = Math.max(0, members.length - present - remote - leave);
+      return { day: day.label, present, remote, leave, absent };
     });
-  }, [weekDays, teamAttendance, teamLeaveRequests, teamMembers.length]);
-
-  const todayIso = formatDateKey(today);
+  }, [weekDays, attendance, allLeaves, members.length]);
 
   const statusCounts = useMemo(() => {
-    const todayRecords = teamAttendance.filter(
-      (item) => item.date === todayIso,
-    );
+    const todayRecords = attendance.filter((item) => item.date === todayIso);
     const present = todayRecords.filter(
       (item) => item.mode !== "remote" && item.status === "present",
     ).length;
@@ -122,64 +94,51 @@ export default function LeadAnalytics() {
     const leave = Math.max(
       0,
       todayRecords.filter((item) => item.status === "leave").length +
-        teamLeaveRequests.filter(
-          (request) =>
-            request.status === "approved" &&
-            request.fromDate <= todayIso &&
-            request.toDate >= todayIso,
+        allLeaves.filter(
+          (r) =>
+            r.status === "approved" &&
+            r.fromDate <= todayIso &&
+            r.toDate >= todayIso,
         ).length,
     );
-    const absent = Math.max(0, teamMembers.length - present - remote - leave);
+    const absent = Math.max(0, members.length - present - remote - leave);
     return { present, remote, leave, absent };
-  }, [teamAttendance, teamLeaveRequests, teamMembers.length, todayIso]);
+  }, [attendance, allLeaves, members.length, todayIso]);
 
   const recentAttendance = useMemo(
-    () =>
-      teamAttendance.filter((item) =>
-        weekDays.some((day) => day.iso === item.date),
-      ),
-    [teamAttendance, weekDays],
+    () => attendance.filter((item) => weekDays.some((d) => d.iso === item.date)),
+    [attendance, weekDays],
   );
 
   const avgCheckInTime = useMemo(() => {
-    const validCheckIns = recentAttendance.filter((item) => item.checkIn);
-    if (validCheckIns.length === 0) return "—";
-
-    const totalMinutes = validCheckIns.reduce((sum, item) => {
-      const time = item.checkIn.toDate();
-      return sum + time.getHours() * 60 + time.getMinutes();
+    const valid = recentAttendance.filter((item) => item.checkIn);
+    if (valid.length === 0) return "—";
+    const total = valid.reduce((sum, item) => {
+      const t = item.checkIn.toDate();
+      return sum + t.getHours() * 60 + t.getMinutes();
     }, 0);
-
-    return formatTimeFromMinutes(
-      Math.round(totalMinutes / validCheckIns.length),
-    );
+    return formatTimeFromMinutes(Math.round(total / valid.length));
   }, [recentAttendance]);
 
   const avgWorkHours = useMemo(() => {
-    const validRecords = recentAttendance.filter(
-      (item) => item.checkIn && item.checkOut,
-    );
-    if (validRecords.length === 0) return "—";
-
-    const totalHours = validRecords.reduce((sum, item) => {
-      const hours = item.hoursWorked
+    const valid = recentAttendance.filter((item) => item.checkIn && item.checkOut);
+    if (valid.length === 0) return "—";
+    const total = valid.reduce((sum, item) => {
+      const h = item.hoursWorked
         ? item.hoursWorked
         : (item.checkOut.toDate() - item.checkIn.toDate()) / 3_600_000;
-      return sum + hours;
+      return sum + h;
     }, 0);
-
-    return `${(totalHours / validRecords.length).toFixed(1)} hrs`;
+    return `${(total / valid.length).toFixed(1)} hrs`;
   }, [recentAttendance]);
 
   const leaveApprovalRate = useMemo(() => {
-    if (teamLeaveRequests.length === 0) return "—";
-    const approved = teamLeaveRequests.filter(
-      (request) => request.status === "approved",
-    ).length;
-    return `${Math.round((approved / teamLeaveRequests.length) * 100)}%`;
-  }, [teamLeaveRequests]);
+    if (allLeaves.length === 0) return "—";
+    const approved = allLeaves.filter((r) => r.status === "approved").length;
+    return `${Math.round((approved / allLeaves.length) * 100)}%`;
+  }, [allLeaves]);
 
-  const loading = teamLoading || leaveLoading || attendanceLoading;
+  const loading = membersLoading || allLeavesLoading || attendanceLoading;
 
   return (
     <Layout navItems={LEAD_NAV} panelLabel="Lead Panel">
@@ -192,25 +151,26 @@ export default function LeadAnalytics() {
         </div>
       </div>
 
-      <div className="summary-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", marginBottom: "1.25rem" }}>
-        <MetricCard
-          title="Team Check-in Avg"
-          value={avgCheckInTime}
-          loading={loading}
-        />
-        <MetricCard
-          title="Avg Work Hours"
-          value={avgWorkHours}
-          loading={loading}
-        />
-        <MetricCard
-          title="Leave Approval"
-          value={leaveApprovalRate}
-          loading={loading}
-        />
+      <div
+        className="summary-grid"
+        style={{
+          gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+          marginBottom: "1.25rem",
+        }}
+      >
+        <MetricCard title="Team Check-in Avg" value={avgCheckInTime} loading={loading} />
+        <MetricCard title="Avg Work Hours" value={avgWorkHours} loading={loading} />
+        <MetricCard title="Leave Approval" value={leaveApprovalRate} loading={loading} />
       </div>
 
-      <div className="analytics-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(400px, 1fr))", gap: "1.25rem" }}>
+      <div
+        className="analytics-grid"
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(400px, 1fr))",
+          gap: "1.25rem",
+        }}
+      >
         <AttendanceTrendChart data={weeklyData} loading={loading} />
         <TeamStatusSummary counts={statusCounts} loading={loading} />
       </div>

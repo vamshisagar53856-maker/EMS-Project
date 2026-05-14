@@ -3,16 +3,16 @@ import React, { useState, useEffect } from "react";
 import {
   useTodayAttendance,
   useDocument,
-  checkIn,
-  checkOut,
-  startBreak,
-  endBreak,
   useIsEmployeeOnLeave,
   useTodayHoliday,
   formatTime,
 } from "../../hooks/useFirestore";
-import { useEmployeeShift, useAllShiftAssignments } from "../../hooks/useFirestoreExtensions";
+import {
+  useEmployeeShift,
+  useAllShiftAssignments,
+} from "../../hooks/useFirestoreExtensions";
 import { useShiftValidation } from "../../hooks/useShiftValidation";
+import { useAttendance } from "../../context/AttendanceContext";
 
 // ── Helpers ───────────────────────────────────────────────
 function fmt12(time24) {
@@ -38,23 +38,23 @@ function calcHours(from, to) {
 
 const SHIFT_TYPE_ICON = {
   morning: (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    fill="none"
-    viewBox="0 0 24 24"
-    strokeWidth={1.5}
-    stroke="currentColor"
-    className="size-6"
-    width="20"
-    height="20"
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z"
-    />
-  </svg>
-),
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+      strokeWidth={1.5}
+      stroke="currentColor"
+      className="size-6"
+      width="20"
+      height="20"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z"
+      />
+    </svg>
+  ),
   evening: "🌆",
   night: "🌙",
   custom: "⚙️",
@@ -62,15 +62,26 @@ const SHIFT_TYPE_ICON = {
 
 export default function AttendanceCard({ userId, userProfile }) {
   // ── Attendance data ──────────────────────────────────
-  const { data: todayAtt, loading: attLoad } = useTodayAttendance(userId);
+  const {
+    todayAttendance: allTodayAttendance,
+    todayLoading,
+    checkIn,
+    checkOut,
+    startBreak,
+    endBreak,
+  } = useAttendance();
+  const todayAtt = allTodayAttendance.find((att) => att.userId === userId);
 
   // ── Shift data ───────────────────────────────────────────
   const { data: shiftAssignment, loading: saLoad } = useEmployeeShift(userId);
-  
+
   // Also check if there's a pending request
   // We'll use useAllShiftAssignments and filter locally for simplicity in this component.
-  const { data: assignments, loading: assignmentsLoad } = useAllShiftAssignments();
-  const pendingRequest = assignments.find(a => a.userId === userId && a.status === 'PENDING_ADMIN');
+  const { data: assignments, loading: assignmentsLoad } =
+    useAllShiftAssignments();
+  const pendingRequest = assignments.find(
+    (a) => a.userId === userId && a.status === "PENDING_ADMIN",
+  );
 
   const { data: shiftDoc, loading: sdLoad } = useDocument(
     "shifts",
@@ -78,7 +89,8 @@ export default function AttendanceCard({ userId, userProfile }) {
   );
 
   const isAdmin = userProfile?.role === "admin";
-  const hasApprovedShift = shiftAssignment && shiftAssignment.status === "APPROVED";
+  const hasApprovedShift =
+    shiftAssignment && shiftAssignment.status === "APPROVED";
 
   let useDefaultShift = false;
   let shiftStartTime = "09:00";
@@ -95,7 +107,8 @@ export default function AttendanceCard({ userId, userProfile }) {
   } else {
     shiftStartTime = shiftDoc?.startTime || "09:00";
     shiftEndTime = shiftDoc?.endTime || "18:00";
-    shiftName = shiftDoc?.name || shiftAssignment?.shiftName || "Assigned Shift";
+    shiftName =
+      shiftDoc?.name || shiftAssignment?.shiftName || "Assigned Shift";
     shiftType = shiftDoc?.type || "custom";
   }
 
@@ -161,9 +174,11 @@ export default function AttendanceCard({ userId, userProfile }) {
       return;
     }
     if (!isAdmin && !shiftStatus.isWithinWindow) {
-      setAttErr(useDefaultShift 
-        ? "Attendance available only during default shift hours (10:00 AM - 6:00 PM)." 
-        : "Attendance available only during your assigned shift.");
+      setAttErr(
+        useDefaultShift
+          ? "Attendance available only during default shift hours (10:00 AM - 6:00 PM)."
+          : "Attendance available only during your assigned shift.",
+      );
       return;
     }
     if (isOnLeave) {
@@ -183,7 +198,7 @@ export default function AttendanceCard({ userId, userProfile }) {
       await checkIn(userProfile, mode, shiftStartTime);
     } catch (err) {
       console.error("Check-in validation failed:", err.message);
-      // Silently handled as requested
+      setAttErr(err.message);
     }
     setChecking(false);
   }
@@ -199,6 +214,7 @@ export default function AttendanceCard({ userId, userProfile }) {
       await checkOut(todayAtt.id, todayAtt.checkIn);
     } catch (err) {
       console.error("Check-out validation failed:", err.message);
+      setAttErr(err.message);
     }
     setChecking(false);
   }
@@ -218,6 +234,7 @@ export default function AttendanceCard({ userId, userProfile }) {
       await startBreak(todayAtt.id, breakType);
     } catch (err) {
       console.error("Break start validation failed:", err.message);
+      setAttErr(err.message);
     }
     setBreakStarting("");
   }
@@ -236,6 +253,7 @@ export default function AttendanceCard({ userId, userProfile }) {
       await endBreak(todayAtt.id);
     } catch (err) {
       console.error("Break end validation failed:", err.message);
+      setAttErr(err.message);
     }
   }
 
@@ -253,7 +271,7 @@ export default function AttendanceCard({ userId, userProfile }) {
       })()
     : null;
 
-  if (attLoad || shiftLoading) {
+  if (todayLoading || shiftLoading) {
     return (
       <div className="dashboard-card attendance-widget">
         <div className="card-loading">Loading Attendance…</div>
@@ -286,7 +304,6 @@ export default function AttendanceCard({ userId, userProfile }) {
 
       <div className="attendance-widget-content">
         {/* Validation handled silently; button disabled when unavailable */}
-
 
         {/* Shift Info Banner */}
         <div className="shift-info-banner compact-banner">
@@ -511,9 +528,9 @@ export default function AttendanceCard({ userId, userProfile }) {
                       ? "Today is a holiday"
                       : shiftLoading
                         ? "Loading shift..."
-                        : (!isAdmin && !shiftStatus.isWithinWindow)
-                          ? shiftStatus.isBeforeStart 
-                            ? "Check-in window has not opened yet." 
+                        : !isAdmin && !shiftStatus.isWithinWindow
+                          ? shiftStatus.isBeforeStart
+                            ? "Check-in window has not opened yet."
                             : "Shift window has passed."
                           : `Check in starts at ${fmt12(shiftStartTime)}`
               }
@@ -539,7 +556,7 @@ export default function AttendanceCard({ userId, userProfile }) {
                   ? "Account inactive"
                   : activeBreak
                     ? "End break first"
-                    : (!isAdmin && !shiftStatus.isDuringShift)
+                    : !isAdmin && !shiftStatus.isDuringShift
                       ? "Available only during shift hours"
                       : `Shift ends at ${fmt12(shiftEndTime)}`
               }

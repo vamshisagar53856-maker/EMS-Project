@@ -1,29 +1,15 @@
 // src/pages/lead/LeadTasks.jsx
-// FIX: deadline input now has min={getTodayStr()} — past dates disabled.
-
-import React, { useState } from "react";
+import React, { useState, useCallback } from "react";
 import { useAuth } from "../../context/AuthContext";
-import {
-  createTask,
-  updateTaskStatus,
-} from "../../hooks/useFirestore";
+import { createTask, updateTaskStatus, getTodayStr } from "../../hooks/useFirestore";
 import { useLeadData } from "../../context/LeadContext";
 import { LEAD_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 
-function getTodayStr() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
 export default function LeadTasks() {
   const { userProfile } = useAuth();
   const leadId = userProfile?.uid;
-  const { 
-    tasks, 
-    members, 
-    tasksLoading: tLoad 
-  } = useLeadData();
+  const { tasks, members, tasksLoading: tLoad } = useLeadData();
 
   const [form, setForm] = useState({
     title: "",
@@ -35,6 +21,9 @@ export default function LeadTasks() {
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
   const [filterStatus, setFilterStatus] = useState("all");
+
+  // Optimistic task status — maps taskId → overridden status while saving
+  const [pendingStatus, setPendingStatus] = useState({});
 
   function handleChange(e) {
     setForm((p) => ({ ...p, [e.target.name]: e.target.value }));
@@ -71,9 +60,41 @@ export default function LeadTasks() {
     setSaving(false);
   }
 
-  const filtered = tasks.filter(
-    (t) => filterStatus === "all" || t.status === filterStatus,
+  // Optimistic status change — updates UI immediately, then persists
+  const handleStatusChange = useCallback(
+    async (taskId, newStatus) => {
+      setPendingStatus((p) => ({ ...p, [taskId]: newStatus }));
+      try {
+        await updateTaskStatus(taskId, newStatus);
+      } catch (err) {
+        console.error("[LeadTasks] status update failed:", err);
+        // Rollback on error — Firestore onSnapshot will restore real value
+        setPendingStatus((p) => {
+          const next = { ...p };
+          delete next[taskId];
+          return next;
+        });
+      } finally {
+        // Clean up override once Firestore snapshot arrives (short delay)
+        setTimeout(() => {
+          setPendingStatus((p) => {
+            const next = { ...p };
+            delete next[taskId];
+            return next;
+          });
+        }, 3000);
+      }
+    },
+    [],
   );
+
+  const filtered = tasks
+    .map((t) => ({
+      ...t,
+      // Apply optimistic override if present
+      status: pendingStatus[t.id] ?? t.status,
+    }))
+    .filter((t) => filterStatus === "all" || t.status === filterStatus);
 
   return (
     <Layout navItems={LEAD_NAV} panelLabel="Team Lead Panel">
@@ -85,18 +106,37 @@ export default function LeadTasks() {
         <div className="form-card">
           <h3 className="form-card-title">Assign Task</h3>
           {msg && (
-            <div className={msg.startsWith("✅") ? "form-success" : "form-error"}>{msg}</div>
+            <div className={msg.startsWith("✅") ? "form-success" : "form-error"}>
+              {msg}
+            </div>
           )}
           <form onSubmit={handleAssign}>
             <div className="form-group">
               <label>Title *</label>
-              <input name="title" value={form.title} onChange={handleChange} required placeholder="Task title" />
+              <input
+                name="title"
+                value={form.title}
+                onChange={handleChange}
+                required
+                placeholder="Task title"
+              />
             </div>
             <div className="form-group">
               <label>Assign To *</label>
-              <select name="assignedTo" value={form.assignedTo} onChange={handleChange} required>
+              <select
+                name="assignedTo"
+                value={form.assignedTo}
+                onChange={handleChange}
+                required
+              >
                 <option value="">— Select team member —</option>
-                {members.filter(m => m.isActive).map((m) => <option key={m.uid} value={m.uid}>{m.displayName}</option>)}
+                {members
+                  .filter((m) => m.isActive)
+                  .map((m) => (
+                    <option key={m.uid} value={m.uid}>
+                      {m.displayName}
+                    </option>
+                  ))}
               </select>
             </div>
             <div className="form-row">
@@ -110,7 +150,6 @@ export default function LeadTasks() {
               </div>
               <div className="form-group">
                 <label>Deadline *</label>
-                {/* ← min added */}
                 <input
                   name="deadline"
                   type="date"
@@ -123,7 +162,13 @@ export default function LeadTasks() {
             </div>
             <div className="form-group">
               <label>Description</label>
-              <textarea name="description" value={form.description} onChange={handleChange} rows={3} placeholder="Details…" />
+              <textarea
+                name="description"
+                value={form.description}
+                onChange={handleChange}
+                rows={3}
+                placeholder="Details…"
+              />
             </div>
             <button type="submit" className="btn-primary" disabled={saving}>
               {saving ? "Assigning…" : "Assign Task"}
@@ -134,7 +179,11 @@ export default function LeadTasks() {
         <div className="dashboard-card">
           <div className="card-header">
             <h3 className="card-title">Team Tasks</h3>
-            <select className="filter-select-sm" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
+            <select
+              className="filter-select-sm"
+              value={filterStatus}
+              onChange={(e) => setFilterStatus(e.target.value)}
+            >
               <option value="all">All</option>
               <option value="pending">Pending</option>
               <option value="in_progress">In Progress</option>
@@ -151,19 +200,36 @@ export default function LeadTasks() {
                 <div key={t.id} className="task-card">
                   <div className="task-card-header">
                     <span className="task-title">{t.title}</span>
-                    <span className={`status-pill status-pill--${t.priority === "high" ? "red" : t.priority === "medium" ? "amber" : "green"}`}>
+                    <span
+                      className={`status-pill status-pill--${
+                        t.priority === "high"
+                          ? "red"
+                          : t.priority === "medium"
+                            ? "amber"
+                            : "green"
+                      }`}
+                    >
                       {t.priority}
                     </span>
                   </div>
                   <div className="task-card-meta">
                     <span>👤 {t.assignedToName}</span>
-                    <span>📅 {t.deadline?.toDate?.()?.toLocaleDateString?.("en-IN") || "—"}</span>
+                    <span>
+                      📅{" "}
+                      {t.deadline?.toDate?.()?.toLocaleDateString?.("en-IN") || "—"}
+                    </span>
                   </div>
                   <div style={{ marginTop: "0.5rem" }}>
                     <select
                       value={t.status}
-                      onChange={(e) => updateTaskStatus(t.id, e.target.value)}
-                      className={`status-select status-select--${t.status === "done" ? "green" : t.status === "in_progress" ? "blue" : "gray"}`}
+                      onChange={(e) => handleStatusChange(t.id, e.target.value)}
+                      className={`status-select status-select--${
+                        t.status === "done"
+                          ? "green"
+                          : t.status === "in_progress"
+                            ? "blue"
+                            : "gray"
+                      }`}
                     >
                       <option value="pending">Pending</option>
                       <option value="in_progress">In Progress</option>

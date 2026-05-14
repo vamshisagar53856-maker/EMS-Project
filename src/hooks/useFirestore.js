@@ -1240,3 +1240,115 @@ export function formatDate(timestamp) {
     year: "numeric",
   });
 }
+
+// ────────────────────────────────────────────────────────────
+// TEAM-SCOPED HOOKS (Lead panel — avoids full-org fetches)
+// ────────────────────────────────────────────────────────────
+
+/**
+ * useTeamTodayAttendance — today's attendance ONLY for a given
+ * set of memberIds.  Replaces useAllTodayAttendance in LeadContext
+ * so we stop fetching the entire org's attendance on every lead login.
+ *
+ * memberIds: string[]  — uid list from useTeamMembers
+ * Firestore `in` supports up to 30 values; teams are normally < 30.
+ */
+export function useTeamTodayAttendance(memberIds) {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  // Stable key so the effect only re-runs when the actual ids change
+  const idsKey = [...memberIds].sort().join(",");
+
+  useEffect(() => {
+    if (!memberIds || memberIds.length === 0) {
+      setData([]);
+      setLoading(false);
+      return;
+    }
+
+    const today = getTodayStr();
+
+    // Firestore `in` clause — chunk to 30 just in case
+    const chunks = [];
+    for (let i = 0; i < memberIds.length; i += 30) {
+      chunks.push(memberIds.slice(i, i + 30));
+    }
+
+    const allDocs = {};
+    let settled = 0;
+    const unsubs = chunks.map((chunk) => {
+      const q = query(
+        collection(db, "attendance"),
+        where("userId", "in", chunk),
+        where("date", "==", today),
+      );
+      return onSnapshot(q, (snap) => {
+        snap.docs.forEach((d) => { allDocs[d.id] = { id: d.id, ...d.data() }; });
+        settled++;
+        if (settled >= chunks.length) {
+          setData(Object.values(allDocs));
+          setLoading(false);
+        }
+      });
+    });
+
+    return () => unsubs.forEach((u) => u());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idsKey]);
+
+  return { data, loading };
+}
+
+/**
+ * useTeamMonthlyAttendance — monthly attendance scoped to a team.
+ * Used in LeadAnalytics instead of useAllMonthlyAttendance.
+ */
+export function useTeamMonthlyAttendance(memberIds, year, month) {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const idsKey = [...memberIds].sort().join(",");
+
+  useEffect(() => {
+    if (!memberIds || memberIds.length === 0 || !year || !month) {
+      setData([]);
+      setLoading(false);
+      return;
+    }
+
+    const mm = String(month).padStart(2, "0");
+    const from = `${year}-${mm}-01`;
+    const to   = `${year}-${mm}-31`;
+
+    const chunks = [];
+    for (let i = 0; i < memberIds.length; i += 30) {
+      chunks.push(memberIds.slice(i, i + 30));
+    }
+
+    const allDocs = {};
+    let settled = 0;
+    const unsubs = chunks.map((chunk) => {
+      const q = query(
+        collection(db, "attendance"),
+        where("userId", "in", chunk),
+        where("date", ">=", from),
+        where("date", "<=", to),
+        orderBy("date", "asc"),
+      );
+      return onSnapshot(q, (snap) => {
+        snap.docs.forEach((d) => { allDocs[d.id] = { id: d.id, ...d.data() }; });
+        settled++;
+        if (settled >= chunks.length) {
+          setData(Object.values(allDocs));
+          setLoading(false);
+        }
+      });
+    });
+
+    return () => unsubs.forEach((u) => u());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idsKey, year, month]);
+
+  return { data, loading };
+}

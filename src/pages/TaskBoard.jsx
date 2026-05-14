@@ -1,12 +1,7 @@
 // src/pages/TaskBoard.jsx
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
-import {
-  useAllTasks,
-  useTeamTasks,
-  useMyTasks,
-  updateTaskStatus,
-} from "../hooks/useFirestore";
+import { useTask } from "../context/TaskContext";
 import Layout from "../components/common/Layout";
 import { ADMIN_NAV, LEAD_NAV, EMPLOYEE_NAV } from "../utils/navigation";
 
@@ -59,21 +54,36 @@ function getTodayStr() {
 export default function TaskBoard() {
   const { userProfile } = useAuth();
   const role = userProfile?.role;
+  const uid = userProfile?.uid;
 
-  // All hooks called unconditionally (React rules)
-  const { data: allTasks,  loading: aLoad } = useAllTasks();
-  const { data: teamTasks, loading: tLoad } = useTeamTasks(userProfile?.uid);
-  const { data: myTasks,   loading: mLoad } = useMyTasks(userProfile?.uid);
+  const { 
+    allTasks, allTasksLoading,
+    teamTasks, teamTasksLoading, subscribeToTeamTasks,
+    userTasks, userTasksLoading, subscribeToUserTasks,
+    updateTaskStatus
+  } = useTask();
 
-  const tasks   = role === "admin" ? allTasks   : role === "lead" ? teamTasks : myTasks;
-  const loading = role === "admin" ? aLoad      : role === "lead" ? tLoad     : mLoad;
+  // Subscribe to appropriate tasks based on role
+  useEffect(() => {
+    if (role === "admin") {
+      // Admin sees all tasks - loadAllTasks could be called here if needed
+    } else if (role === "lead") {
+      const unsub = subscribeToTeamTasks(uid);
+      return unsub;
+    } else {
+      const unsub = subscribeToUserTasks(uid);
+      return unsub;
+    }
+  }, [role, uid, subscribeToTeamTasks, subscribeToUserTasks]);
+
+  const tasks   = role === "admin" ? allTasks   : role === "lead" ? teamTasks : userTasks;
+  const loading = role === "admin" ? allTasksLoading : role === "lead" ? teamTasksLoading : userTasksLoading;
   const nav     = role === "admin" ? ADMIN_NAV  : role === "lead" ? LEAD_NAV  : EMPLOYEE_NAV;
   const panel   = role === "admin" ? "Admin Panel" : role === "lead" ? "Team Lead Panel" : "My Portal";
 
   // Drag state
   const [draggedId,  setDraggedId]  = useState(null);
   const [dragOverCol, setDragOverCol] = useState(null);
-  const [updating,   setUpdating]   = useState({});
 
   // Group tasks by status (blocked is a valid status stored in Firestore)
   const grouped = useMemo(() => {
@@ -114,13 +124,13 @@ export default function TaskBoard() {
     if (!id) return;
     const task = tasks.find(t => t.id === id);
     if (!task || task.status === newStatus) return;
-    setUpdating(u => ({ ...u, [id]: true }));
+    
     try {
       await updateTaskStatus(id, newStatus);
     } catch (err) {
       console.error("[TaskBoard] update failed:", err);
+      // The optimistic update will be rolled back automatically
     }
-    setUpdating(u => ({ ...u, [id]: false }));
   }
 
   return (
@@ -231,15 +241,12 @@ export default function TaskBoard() {
                         key={task.id}
                         task={task}
                         isDragging={draggedId === task.id}
-                        isUpdating={!!updating[task.id]}
                         onDragStart={onDragStart}
                         onDragEnd={onDragEnd}
                         columns={COLUMNS}
                         onQuickMove={async (id, status) => {
-                          setUpdating(u => ({ ...u, [id]: true }));
                           try { await updateTaskStatus(id, status); }
                           catch {}
-                          setUpdating(u => ({ ...u, [id]: false }));
                         }}
                       />
                     ))
@@ -255,7 +262,7 @@ export default function TaskBoard() {
 }
 
 // ── Task card sub-component ──────────────────────────────
-function TaskCard({ task, isDragging, isUpdating, onDragStart, onDragEnd, columns, onQuickMove }) {
+function TaskCard({ task, isDragging, onDragStart, onDragEnd, columns, onQuickMove }) {
   const [showMenu, setShowMenu] = useState(false);
 
   const deadline    = task.deadline?.toDate?.();
@@ -265,7 +272,7 @@ function TaskCard({ task, isDragging, isUpdating, onDragStart, onDragEnd, column
 
   return (
     <div
-      draggable={!isUpdating}
+      draggable
       onDragStart={e => onDragStart(e, task.id)}
       onDragEnd={onDragEnd}
       style={{
@@ -274,8 +281,8 @@ function TaskCard({ task, isDragging, isUpdating, onDragStart, onDragEnd, column
         borderLeft: `3px solid ${pStyle.border}`,
         borderRadius: "var(--radius)",
         padding: "0.75rem",
-        cursor: isUpdating ? "not-allowed" : "grab",
-        opacity: isDragging ? 0.45 : isUpdating ? 0.7 : 1,
+        cursor: "grab",
+        opacity: isDragging ? 0.45 : 1,
         boxShadow: isDragging ? "var(--shadow-lg)" : "var(--shadow-sm)",
         transition: "opacity 0.15s, box-shadow 0.15s",
         userSelect: "none",
@@ -377,7 +384,7 @@ function TaskCard({ task, isDragging, isUpdating, onDragStart, onDragEnd, column
         )}
       </div>
 
-      {/* Footer: priority + updating indicator */}
+      {/* Footer: priority */}}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <span style={{
           fontSize: "0.65rem", fontWeight: 700,
@@ -388,11 +395,6 @@ function TaskCard({ task, isDragging, isUpdating, onDragStart, onDragEnd, column
         }}>
           {task.priority}
         </span>
-        {isUpdating && (
-          <span style={{ fontSize: "0.65rem", color: "var(--text-muted)", fontStyle: "italic" }}>
-            updating…
-          </span>
-        )}
       </div>
 
       {/* Click outside to close menu */}
