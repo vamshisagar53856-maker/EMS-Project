@@ -102,8 +102,24 @@ export default function LeadTasks() {
         <h1 className="page-title">Tasks</h1>
       </div>
 
-      <div className="two-col-layout">
-        <div className="form-card">
+      <div
+  className="two-col-layout"
+  style={{
+    display: "grid",
+    gridTemplateColumns: "1fr 1fr",
+    gap: "1.5rem",
+    alignItems: "start",
+  }}
+>
+        <div
+  className="form-card"
+  style={{
+    position: "sticky",
+    top: "1.5rem",
+    alignSelf: "start",
+    height: "fit-content",
+  }}
+>
           <h3 className="form-card-title">Assign Task</h3>
           {msg && (
             <div className={msg.startsWith("✅") ? "form-success" : "form-error"}>

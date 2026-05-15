@@ -1,5 +1,5 @@
 // src/pages/lead/LeadDashboard.jsx
-import React from "react";
+import React, { useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { formatTime } from "../../hooks/useFirestore";
 import { useLeadData } from "../../context/LeadContext";
@@ -36,6 +36,17 @@ export default function LeadDashboard() {
 
   const memberIds = new Set(members.map((m) => m.uid));
   const teamAtt = allAttendance.filter((a) => memberIds.has(a.userId));
+  // ── Popup State ─────────────────────────
+const [showPopup, setShowPopup] = useState(false);
+const [popupTitle, setPopupTitle] = useState("");
+const [popupData, setPopupData] = useState([]);
+
+// ── Popup Handler ───────────────────────
+function openPopup(title, data) {
+  setPopupTitle(title);
+  setPopupData(data);
+  setShowPopup(true);
+}
 
   const today = new Date().toLocaleDateString("en-IN", {
     weekday: "long",
@@ -56,9 +67,25 @@ export default function LeadDashboard() {
         </div>
       </div>
 
-      {/* KPI row */}
-      <div className="kpi-grid">
-  <div className="kpi-card kpi-card--blue">
+      
+<div className="kpi-grid">
+  {/* Team Present */}
+  <div
+    className="kpi-card kpi-card--blue"
+    style={{ cursor: "pointer" }}
+    onClick={() =>
+      openPopup(
+        "Present Employees",
+        members.filter((m) =>
+          teamAtt.some(
+            (a) =>
+              a.userId === m.uid &&
+              a.status === "present",
+          ),
+        ),
+      )
+    }
+  >
     <div className="kpi-icon">
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -84,6 +111,7 @@ export default function LeadDashboard() {
     </div>
   </div>
 
+  {/* Attendance Rate */}
   <div className="kpi-card kpi-card--green">
     <div className="kpi-icon">
       <svg
@@ -110,7 +138,17 @@ export default function LeadDashboard() {
     </div>
   </div>
 
-  <div className="kpi-card kpi-card--amber">
+  {/* Pending Tasks */}
+  <div
+    className="kpi-card kpi-card--amber"
+    style={{ cursor: "pointer" }}
+    onClick={() =>
+      openPopup(
+        "Pending Tasks",
+        tasks.filter((t) => t.status !== "done"),
+      )
+    }
+  >
     <div className="kpi-icon">
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -132,11 +170,25 @@ export default function LeadDashboard() {
     <div className="kpi-body">
       <span className="kpi-value">{pendingTasks}</span>
       <span className="kpi-label">Team Pending Tasks</span>
-      <span className="kpi-sub">{completedTasks} completed</span>
+      <span className="kpi-sub">
+        {completedTasks} completed
+      </span>
     </div>
   </div>
 
-  <div className="kpi-card kpi-card--purple">
+  {/* Pending Leaves */}
+  <div
+    className="kpi-card kpi-card--purple"
+    style={{ cursor: "pointer" }}
+    onClick={() =>
+      openPopup(
+        "Pending Leave Requests",
+        members.filter(
+          (m) => m.leaveStatus === "pending",
+        ),
+      )
+    }
+  >
     <div className="kpi-icon">
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -156,13 +208,31 @@ export default function LeadDashboard() {
     </div>
 
     <div className="kpi-body">
-      <span className="kpi-value">{pendingApprovals}</span>
-      <span className="kpi-label">Pending Leaves</span>
-      <span className="kpi-sub">Awaiting review</span>
+      <span className="kpi-value">
+        {pendingApprovals}
+      </span>
+      <span className="kpi-label">
+        Pending Leaves
+      </span>
+      <span className="kpi-sub">
+        Awaiting review
+      </span>
     </div>
   </div>
 
-  <div className="kpi-card kpi-card--blue">
+  {/* Team On Leave */}
+  <div
+    className="kpi-card kpi-card--blue"
+    style={{ cursor: "pointer" }}
+    onClick={() =>
+      openPopup(
+        "Employees On Leave",
+        members.filter(
+          (m) => m.leaveStatus === "approved",
+        ),
+      )
+    }
+  >
     <div className="kpi-icon">
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -182,12 +252,143 @@ export default function LeadDashboard() {
     </div>
 
     <div className="kpi-body">
-      <span className="kpi-value">{teamOnLeave}</span>
-      <span className="kpi-label">Team on Leave</span>
+      <span className="kpi-value">
+        {teamOnLeave}
+      </span>
+      <span className="kpi-label">
+        Team on Leave
+      </span>
       <span className="kpi-sub">Today</span>
     </div>
   </div>
 </div>
+
+{/* ── Popup Modal ───────────────────────────── */}
+{showPopup && (
+  <div
+    onClick={() => setShowPopup(false)}
+    style={{
+      position: "fixed",
+      inset: 0,
+      background: "rgba(0,0,0,0.4)",
+      display: "flex",
+      justifyContent: "center",
+      alignItems: "center",
+      zIndex: 9999,
+    }}
+  >
+    <div
+      onClick={(e) => e.stopPropagation()}
+      style={{
+        background: "#fff",
+        width: "450px",
+        maxHeight: "500px",
+        overflowY: "auto",
+        borderRadius: "16px",
+        padding: "1.5rem",
+        boxShadow: "0 10px 30px rgba(0,0,0,0.2)",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: "1rem",
+        }}
+      >
+        <h3>{popupTitle}</h3>
+
+        <button
+          onClick={() => setShowPopup(false)}
+          style={{
+            border: "none",
+            background: "transparent",
+            fontSize: "1.2rem",
+            cursor: "pointer",
+          }}
+        >
+          ✕
+        </button>
+      </div>
+
+      {popupData.length === 0 ? (
+        <div className="card-empty">
+          No data found.
+        </div>
+      ) : (
+        popupData.map((item, index) => (
+          <div
+            key={item.uid || item.id || index}
+            style={{
+              padding: "0.9rem",
+              borderBottom: "1px solid #eee",
+            }}
+          >
+            {/* Employee Data */}
+            {item.displayName && (
+              <>
+                <div
+                  style={{
+                    fontWeight: 600,
+                    marginBottom: "0.2rem",
+                  }}
+                >
+                  {item.displayName}
+                </div>
+
+                <div
+                  style={{
+                    fontSize: "0.85rem",
+                    color: "#666",
+                  }}
+                >
+                  {item.department ||
+                    "No Department"}
+                </div>
+              </>
+            )}
+
+            {/* Task Data */}
+            {item.title && (
+              <>
+                <div
+                  style={{
+                    fontWeight: 600,
+                    marginBottom: "0.3rem",
+                  }}
+                >
+                  {item.title}
+                </div>
+
+                <div
+                  style={{
+                    fontSize: "0.85rem",
+                    color: "#666",
+                  }}
+                >
+                  Assigned to:{" "}
+                  {item.assignedToName || "—"}
+                </div>
+
+                <div
+                  style={{
+                    fontSize: "0.8rem",
+                    color: "#999",
+                    marginTop: "0.2rem",
+                  }}
+                >
+                  Status:{" "}
+                  {item.status?.replace("_", " ")}
+                </div>
+              </>
+            )}
+          </div>
+        ))
+      )}
+    </div>
+  </div>
+)}
 
       <div className="dashboard-grid">
         {/* Attendance widget */}

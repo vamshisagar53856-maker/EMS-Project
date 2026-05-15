@@ -7,6 +7,9 @@
 // ============================================================
 
 import React, { useState, useMemo } from "react";
+import * as XLSX from "xlsx";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 import {
   useAllTodayAttendance,
   useAttendanceByDate,
@@ -173,7 +176,65 @@ export default function AdminAttendance() {
     ]);
     downloadCSV(`attendance_${today}.csv`, headers, rows);
   }
+  function downloadTodayExcel() {
+  const data = todayFiltered.map((r) => ({
+    Name: r.displayName,
+    EmployeeID: r.employeeId,
+    Department: r.department,
+    Status: r.status,
+    CheckIn: tsToStr(r.checkIn),
+    CheckOut: tsToStr(r.checkOut),
+    Hours: r.hoursWorked > 0 ? r.hoursWorked : "—",
+    Mode: r.mode || "—",
+    Late: r.isLate ? "Yes" : "No",
+  }));
 
+  const worksheet = XLSX.utils.json_to_sheet(data);
+  const workbook = XLSX.utils.book_new();
+
+  XLSX.utils.book_append_sheet(
+    workbook,
+    worksheet,
+    "Attendance"
+  );
+
+  XLSX.writeFile(
+    workbook,
+    `attendance_${todayStr}.xlsx`
+  );
+}
+
+function downloadTodayPDF() {
+  const doc = new jsPDF();
+
+  doc.text("Attendance Report", 14, 15);
+
+  autoTable(doc, {
+    startY: 25,
+    head: [[
+      "Name",
+      "Employee ID",
+      "Department",
+      "Status",
+      "Check-In",
+      "Check-Out",
+      "Hours",
+      "Mode",
+    ]],
+    body: todayFiltered.map((r) => [
+      r.displayName,
+      r.employeeId,
+      r.department,
+      r.status,
+      tsToStr(r.checkIn),
+      tsToStr(r.checkOut),
+      r.hoursWorked > 0 ? r.hoursWorked : "—",
+      r.mode || "—",
+    ]),
+  });
+
+  doc.save(`attendance_${todayStr}.pdf`);
+}
   // ── Tab 2: By Date ───────────────────────────────────────
   const [selectedDate, setSelectedDate] = useState(getTodayStr());
   const { data: dateAtt, loading: dLoad } = useAttendanceByDate(selectedDate);
@@ -518,13 +579,28 @@ export default function AdminAttendance() {
               <option value="holiday">Holiday</option>
               <option value="weekend">Weekend</option>
             </select>
-            <button
-              className="btn-download"
-              onClick={downloadTodayCSV}
-              disabled={todayFiltered.length === 0}
-            >
-              ⬇ Download CSV
-            </button>
+            <div className="download-dropdown">
+  <button
+    className="btn-download"
+    disabled={todayFiltered.length === 0}
+  >
+    ⬇ Download Report
+  </button>
+
+  <div className="download-dropdown-content">
+    <button onClick={downloadTodayCSV}>
+      Download CSV
+    </button>
+
+    <button onClick={downloadTodayExcel}>
+      Download Excel
+    </button>
+
+    <button onClick={downloadTodayPDF}>
+      Download PDF
+    </button>
+  </div>
+</div>
           </div>
 
           {aLoad || uLoad ? (
