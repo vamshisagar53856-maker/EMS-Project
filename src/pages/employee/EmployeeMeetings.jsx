@@ -161,15 +161,6 @@ export function EmployeeMeetings() {
       ) : todayMeetingsFiltered.length === 0 ? (
         <div className="card-empty" style={{ marginTop: "2rem" }}>
           <div
-<<<<<<< Updated upstream
-            style={{
-              fontSize: "2rem",
-              marginBottom: "0.5rem",
-            }}
-          >
-            📅
-          </div>
-=======
   style={{
     marginBottom: "0.5rem",
     display: "flex",
@@ -194,7 +185,6 @@ export function EmployeeMeetings() {
   </svg>
 </div>
 
->>>>>>> Stashed changes
           No meetings scheduled for today.
         </div>
       ) : (
@@ -268,9 +258,6 @@ export function EmployeeMeetings() {
     />
   </svg>
 
-<<<<<<< Updated upstream
-                  <span>👤 {m.scheduledByName}</span>
-=======
   {m.date}
 
   <span>·</span>
@@ -319,7 +306,6 @@ export function EmployeeMeetings() {
 
   {m.scheduledByName}
 </span>
->>>>>>> Stashed changes
                 </div>
 
                 {m.agenda && <p className="meeting-card-agenda">{m.agenda}</p>}
@@ -439,24 +425,7 @@ export function EmployeeMeetings() {
       )}
 
       {/* INFO NOTE */}
-<<<<<<< Updated upstream
-      <div
-        style={{
-          marginTop: "1.5rem",
-          padding: "0.75rem 1rem",
-          background: "var(--blue-bg)",
-          border: "1px solid var(--blue)",
-          borderRadius: "var(--radius)",
-          fontSize: "0.8rem",
-          color: "var(--blue-text)",
-        }}
-      >
-        ℹ️ Only today's meetings are shown here. Past and upcoming meetings are
-        managed by your admin or team lead.
-      </div>
-=======
         
->>>>>>> Stashed changes
     </Layout>
   );
 }
