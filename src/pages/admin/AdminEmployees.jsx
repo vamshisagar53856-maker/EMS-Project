@@ -188,11 +188,39 @@ async function handleCreate(e) {
   }
 
   async function toggleActive(user) {
+  const actionText = user.isActive ? "remove" : "activate";
+
+  const confirmAction = window.confirm(
+    `Are you sure you want to ${actionText} ${user.displayName}?`
+  );
+
+  if (!confirmAction) return;
+
+  try {
     await updateDoc(doc(db, "users", user.uid), {
       isActive: !user.isActive,
       updatedAt: serverTimestamp(),
     });
+
+    setCreateOk(
+      `✅ ${user.displayName} ${
+        user.isActive ? "removed" : "activated"
+      } successfully.`
+    );
+
+    setTimeout(() => {
+      setCreateOk("");
+    }, 3000);
+  } catch (err) {
+    setCreateErr(
+      err.message || "Failed to update employee status."
+    );
+
+    setTimeout(() => {
+      setCreateErr("");
+    }, 3000);
   }
+}
 
   function openEdit(user) {
     setEditingUser(user);
@@ -841,31 +869,46 @@ async function handleCreate(e) {
                   </td>
                   <td>
                     <div className="action-btns">
-                      <button
-                        className="btn-ghost-sm"
-                        onClick={() => setViewUser(u)}
-                      >
-                        View
-                      </button>
-                      <button
-                        className="btn-ghost-sm"
-                        onClick={() => openEdit(u)}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        className="btn-ghost-sm"
-                        onClick={() => toggleActive(u)}
-                        disabled={u.uid === userProfile?.uid}
-                        title={
-                          u.uid === userProfile?.uid
-                            ? "Cannot deactivate yourself"
-                            : ""
-                        }
-                      >
-                        {u.isActive ? "Deactivate" : "Activate"}
-                      </button>
-                    </div>
+  <button
+    className="btn-ghost-sm"
+    onClick={() => setViewUser(u)}
+  >
+    View
+  </button>
+
+  <button
+    className="btn-ghost-sm"
+    onClick={() => openEdit(u)}
+  >
+    Edit
+  </button>
+
+  <button
+    className="btn-ghost-sm btn-danger-sm"
+    onClick={() => toggleActive(u)}
+    disabled={u.uid === userProfile?.uid}
+    title={
+      u.uid === userProfile?.uid
+        ? "Cannot remove yourself"
+        : ""
+    }
+  >
+    Remove
+  </button>
+
+  <button
+    className="btn-ghost-sm"
+    onClick={() => toggleActive(u)}
+    disabled={u.uid === userProfile?.uid}
+    title={
+      u.uid === userProfile?.uid
+        ? "Cannot deactivate yourself"
+        : ""
+    }
+  >
+    {u.isActive ? "Deactivate" : "Activate"}
+  </button>
+</div>
                   </td>
                 </tr>
               ))}

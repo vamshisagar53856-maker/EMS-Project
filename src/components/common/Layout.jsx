@@ -48,7 +48,13 @@ export default function Layout({ navItems, panelLabel, children }) {
       <aside className={`sidebar ${mobileOpen ? "sidebar--open" : ""}`}>
         {/* Branding */}
         <div className="sidebar-brand">
-          <div className="sidebar-logo">SA</div>
+          <div className="sidebar-logo">
+  <img
+    src="/logo.png"
+    alt="Logo"
+    className="sidebar-logo-img"
+  />
+</div>
           {!collapsed && (
             <div className="sidebar-brand-text">
               <span className="sidebar-brand-name">Samriddhi</span>
