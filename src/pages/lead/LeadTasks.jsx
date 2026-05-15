@@ -213,14 +213,6 @@ export default function LeadTasks() {
                     </span>
                   </div>
                   <div className="task-card-meta">
-<<<<<<< Updated upstream
-                    <span>👤 {t.assignedToName}</span>
-                    <span>
-                      📅{" "}
-                      {t.deadline?.toDate?.()?.toLocaleDateString?.("en-IN") || "—"}
-                    </span>
-                  </div>
-=======
   <span
     style={{
       display: "flex",
@@ -273,7 +265,6 @@ export default function LeadTasks() {
     {t.deadline?.toDate?.()?.toLocaleDateString?.("en-IN") || "—"}
   </span>
 </div>
->>>>>>> Stashed changes
                   <div style={{ marginTop: "0.5rem" }}>
                     <select
                       value={t.status}
