@@ -528,7 +528,7 @@ function TaskCard({ task, isDragging, onDragStart, onDragEnd, columns, onQuickMo
   )}
 </div>
 
-      {/* Footer: priority */}}
+      {/* Footer: priority */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <span style={{
           fontSize: "0.65rem", fontWeight: 700,
