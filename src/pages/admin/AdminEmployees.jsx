@@ -16,7 +16,12 @@ import {
 import { ADMIN_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 import EmployeeOverviewDrawer from "../../components/common/EmployeeOverviewDrawer";
-import { doc, updateDoc, serverTimestamp } from "firebase/firestore";
+import {
+  doc,
+  updateDoc,
+  deleteDoc,
+  serverTimestamp,
+} from "firebase/firestore";
 import { db } from "../../firebase/config";
 
 export default function AdminEmployees() {
@@ -216,6 +221,34 @@ export default function AdminEmployees() {
     setCreateErr(
       err.message || "Failed to update employee status."
     );
+
+    setTimeout(() => {
+      setCreateErr("");
+    }, 3000);
+  }
+}
+async function removeEmployee(user) {
+  if (user.uid === userProfile?.uid) {
+    setCreateErr("You cannot remove your own account.");
+    return;
+  }
+
+  const confirmDelete = window.confirm(
+    `Are you sure you want to permanently remove ${user.displayName}?`
+  );
+
+  if (!confirmDelete) return;
+
+  try {
+    await deleteDoc(doc(db, "users", user.uid));
+
+    setCreateOk(`✅ ${user.displayName} removed successfully.`);
+
+    setTimeout(() => {
+      setCreateOk("");
+    }, 3000);
+  } catch (err) {
+    setCreateErr(err.message || "Failed to remove employee.");
 
     setTimeout(() => {
       setCreateErr("");
@@ -1048,17 +1081,17 @@ export default function AdminEmployees() {
   </button>
 
   <button
-    className="btn-ghost-sm btn-danger-sm"
-    onClick={() => toggleActive(u)}
-    disabled={u.uid === userProfile?.uid}
-    title={
-      u.uid === userProfile?.uid
-        ? "Cannot remove yourself"
-        : ""
-    }
-  >
-    Remove
-  </button>
+  className="btn-danger-sm"
+  onClick={() => removeEmployee(u)}
+  disabled={u.uid === userProfile?.uid}
+  title={
+    u.uid === userProfile?.uid
+      ? "Cannot remove yourself"
+      : ""
+  }
+>
+  Remove
+</button>
 
   <button
     className="btn-ghost-sm"
