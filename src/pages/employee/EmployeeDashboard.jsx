@@ -1,4 +1,3 @@
-// src/pages/employee/EmployeeDashboard.jsx
 import React from "react";
 import { useAuth } from "../../context/AuthContext";
 import {
@@ -7,11 +6,11 @@ import {
   useAnnouncements,
   useMonthlyAttendance,
   useMyLeaveRequests,
-  getTodayStr,
 } from "../../hooks/useFirestore";
 import { EMPLOYEE_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 import AttendanceCard from "../../components/attendance/AttendanceCard";
+import { isEmployeeVisible } from "../../utils/meetings";
 
 
 function countWorkDays(year, month) {
@@ -36,10 +35,8 @@ export default function EmployeeDashboard() {
 
   const { data: tasks }                       = useMyTasks(uid);
   const { data: meetings }                    = useUpcomingMeetings();
-  const todayStrISO = getTodayStr();
-  const todayMeetings = meetings
-    .filter(m => m.date === todayStrISO && (new Date(`${m.date}T${m.endTime || m.time}`) >= new Date()))
-    .sort((a, b) => a.time.localeCompare(b.time));
+  // useUpcomingMeetings now returns ONLY today's active meetings — filter by visibility rules
+  const todayMeetings = (meetings || []).filter((m) => isEmployeeVisible(m, userProfile));
 
   const { data: announcements }               = useAnnouncements("all");
 
@@ -330,11 +327,18 @@ export default function EmployeeDashboard() {
                     <span className="meeting-title">{m.title}</span>
                     <span className="meeting-time">{m.date} · {m.time}</span>
                   </div>
-                  {m.meetLink && (
-                    <a href={m.meetLink} target="_blank" rel="noreferrer" className="meeting-join-btn">
-                      Join
-                    </a>
-                  )}
+                  {m.meetLink && (() => {
+                    const now = new Date();
+                    const start = new Date(`${m.date}T${m.time}`);
+                    const joinWindow = new Date(start.getTime() - 10 * 60 * 1000);
+                    return now >= joinWindow ? (
+                      <a href={m.meetLink} target="_blank" rel="noreferrer" className="meeting-join-btn">
+                        Join
+                      </a>
+                    ) : (
+                      <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>{m.time}</span>
+                    );
+                  })()}
                 </div>
               ))}
             </div>

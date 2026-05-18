@@ -37,15 +37,30 @@ export function TaskProvider({ children }) {
   const [userTasksLoading, setUserTasksLoading] = useState(true);
 
   const [allTasks, setAllTasks] = useState([]);
-  const [allTasksLoading, setAllTasksLoading] = useState(false);
+  const [allTasksLoading, setAllTasksLoading] = useState(true);
   const [allTasksLastDoc, setAllTasksLastDoc] = useState(null);
   const [allTasksHasMore, setAllTasksHasMore] = useState(true);
+
+  const subscribeToAllTasks = useCallback(() => {
+    setAllTasksLoading(true);
+    const q = query(collection(db, "tasks"), orderBy("createdAt", "desc"));
+
+    const unsub = onSnapshot(q, (snap) => {
+      setAllTasks(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setAllTasksLoading(false);
+    });
+
+    return unsub;
+  }, []);
 
   // ── Optimistic update functions ─────────────────────────
   const optimisticUpdateTaskStatus = useCallback(
     async (taskId, newStatus) => {
-      // Find the task in allTasks and update it optimistically
-      const task = allTasks.find((t) => t.id === taskId);
+      // Find the task in any loaded list and update it optimistically
+      const task =
+        allTasks.find((t) => t.id === taskId) ||
+        teamTasks.find((t) => t.id === taskId) ||
+        userTasks.find((t) => t.id === taskId);
       if (!task) {
         throw new Error("Task not found");
       }
@@ -183,6 +198,7 @@ export function TaskProvider({ children }) {
       allTasksLoading,
       allTasksHasMore,
       loadAllTasks,
+      subscribeToAllTasks,
       updateTaskStatus: optimisticUpdateTaskStatus,
     }),
     [

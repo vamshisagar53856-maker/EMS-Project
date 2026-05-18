@@ -4,15 +4,15 @@ import { useAuth } from "../../context/AuthContext";
 import {
   useAllUsers,
   useAllTodayAttendance,
-  useUpcomingMeetings,
   useAnnouncements,
   useAllLeaveRequests,
   formatTime,
+  useUpcomingMeetings,
 } from "../../hooks/useFirestore";
-import { usePendingShiftRequests } from "../../hooks/useFirestoreExtensions";
 import { ADMIN_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 import AttendanceCard from "../../components/attendance/AttendanceCard";
+import { getTodaysMeetings } from "../../utils/meetings";
 
 /** Returns today's date as "YYYY-MM-DD" in local time. */
 function getTodayStr() {
@@ -81,13 +81,16 @@ export default function AdminDashboard() {
 
   const todayStrISO = getTodayStr();
 
-  const todayMeetings = meetings
-    .filter(
-      (m) =>
-        m.date === todayStrISO &&
-        new Date(`${m.date}T${m.endTime || m.time}`) >= new Date(),
-    )
-    .sort((a, b) => a.time.localeCompare(b.time));
+  // const todayMeetings = meetings
+  //   .filter(
+  //     (m) =>
+  //       m.date === todayStrISO &&
+  //       new Date(`${m.date}T${m.endTime || m.time}`) >= new Date(),
+  //   )
+  //   .sort((a, b) => a.time.localeCompare(b.time));
+  // // useMeeting returns today's active (not-yet-expired) meetings.
+  // // Filter by visibility rules to keep it completely consistent.
+  const todayMeetings = getTodaysMeetings(meetings, userProfile);
 
   const todayStr = new Date().toLocaleDateString("en-IN", {
     weekday: "long",
@@ -237,11 +240,10 @@ export default function AdminDashboard() {
         <KpiCard
           label="Absent Today"
           value={aLoad ? "—" : absent}
-          sub={`${
-            employees.length > 0
+          sub={`${employees.length > 0
               ? Math.round((absent / employees.length) * 100)
               : 0
-          }% absence`}
+            }% absence`}
           onClick={() =>
             openPopup("Absent Employees", absentEmployees)
           }

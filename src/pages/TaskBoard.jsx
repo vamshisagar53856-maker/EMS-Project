@@ -127,13 +127,15 @@ export default function TaskBoard() {
     allTasks, allTasksLoading,
     teamTasks, teamTasksLoading, subscribeToTeamTasks,
     userTasks, userTasksLoading, subscribeToUserTasks,
+    subscribeToAllTasks,
     updateTaskStatus
   } = useTask();
 
   // Subscribe to appropriate tasks based on role
   useEffect(() => {
     if (role === "admin") {
-      // Admin sees all tasks - loadAllTasks could be called here if needed
+      const unsub = subscribeToAllTasks();
+      return unsub;
     } else if (role === "lead") {
       const unsub = subscribeToTeamTasks(uid);
       return unsub;
@@ -141,7 +143,7 @@ export default function TaskBoard() {
       const unsub = subscribeToUserTasks(uid);
       return unsub;
     }
-  }, [role, uid, subscribeToTeamTasks, subscribeToUserTasks]);
+  }, [role, uid, subscribeToTeamTasks, subscribeToUserTasks, subscribeToAllTasks]);
 
   const tasks   = role === "admin" ? allTasks   : role === "lead" ? teamTasks : userTasks;
   const loading = role === "admin" ? allTasksLoading : role === "lead" ? teamTasksLoading : userTasksLoading;
@@ -152,12 +154,23 @@ export default function TaskBoard() {
   const [draggedId,  setDraggedId]  = useState(null);
   const [dragOverCol, setDragOverCol] = useState(null);
 
+  const STATUS_MAP = {
+    pending: "pending",
+    todo: "pending",
+    "to do": "pending",
+    in_progress: "in_progress",
+    "in progress": "in_progress",
+    done: "done",
+    completed: "done",
+    blocked: "blocked",
+  };
+
   // Group tasks by status (blocked is a valid status stored in Firestore)
   const grouped = useMemo(() => {
     const map = { pending: [], in_progress: [], done: [], blocked: [] };
     for (const t of tasks) {
-      if (map[t.status]) map[t.status].push(t);
-      else map.pending.push(t);
+      const normalized = STATUS_MAP[String(t.status || "pending").toLowerCase()] || "pending";
+      map[normalized].push(t);
     }
     return map;
   }, [tasks]);

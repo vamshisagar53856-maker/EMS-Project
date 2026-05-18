@@ -6,6 +6,7 @@ import {
   useAllUsers,
   useAllLeaveRequests,
   useAllMonthlyAttendance,
+  useDepartments,
 } from "../../hooks/useFirestore";
 import {
   MetricCard,
@@ -17,15 +18,6 @@ import {
   LeaveSummaryWidget,
 } from "../../components/analytics/AnalyticsWidgets";
 import { useShifts, useAllShiftAssignments } from "../../hooks/useFirestoreExtensions";
-
-const DEPARTMENTS = [
-  "Engineering",
-  "Design",
-  "HR",
-  "QA",
-  "Operations",
-  "Finance",
-];
 
 function formatDateKey(date) {
   const yy = date.getFullYear();
@@ -61,6 +53,13 @@ export default function AdminAnalytics() {
   const { data: shiftAssignments, loading: assignmentsLoading } = useAllShiftAssignments();
   const { data: attendance, loading: attendanceLoading } =
     useAllMonthlyAttendance(year, month);
+  const { departments } = useDepartments();
+
+  const deptList = useMemo(() => {
+    return departments && departments.length > 0
+      ? departments.filter((d) => d.active).map((d) => d.name)
+      : ["Engineering", "Design", "HR", "QA", "Operations", "Finance"];
+  }, [departments]);
 
   const activeEmployees = useMemo(
     () => users.filter((user) => user.isActive),
@@ -115,7 +114,7 @@ export default function AdminAnalytics() {
   }, [attendance, leaveRequests, weekDays, activeEmployees.length]);
 
   const deptData = useMemo(() => {
-    return DEPARTMENTS.map((department) => {
+    return deptList.map((department) => {
       const deptEmployees = activeEmployees.filter(
         (employee) => employee.department === department,
       );
@@ -132,7 +131,7 @@ export default function AdminAnalytics() {
         presentRate: total > 0 ? Math.round((presentToday / total) * 100) : 0,
       };
     });
-  }, [activeEmployees, attendance, today]);
+  }, [activeEmployees, attendance, today, deptList]);
 
   const recentAttendance = useMemo(
     () =>

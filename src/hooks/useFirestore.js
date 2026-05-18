@@ -26,6 +26,7 @@ import {
   getDoc,
   addDoc,
   updateDoc,
+  deleteDoc,
   serverTimestamp,
   Timestamp,
   increment,
@@ -126,7 +127,7 @@ export function useTodayAttendance(userId) {
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    // Guard is INSIDE useEffect — this is the correct pattern
+    // Guard inside useEffect — this is the correct pattern
     if (!userId) {
       setData(null);
       setLoading(false);
@@ -139,9 +140,7 @@ export function useTodayAttendance(userId) {
     const q = query(
       collection(db, "attendance"),
       where("userId", "==", userId),
-      where("date", "==", today),
-      orderBy("checkIn", "desc"),
-      limit(10),
+      where("date", "==", today)
     );
 
     const unsub = onSnapshot(
@@ -154,6 +153,12 @@ export function useTodayAttendance(userId) {
             id: doc.id,
             ...doc.data(),
           }));
+          // Sort by checkIn descending client-side
+          records.sort((a, b) => {
+            const t1 = a.checkIn?.toMillis?.() ?? 0;
+            const t2 = b.checkIn?.toMillis?.() ?? 0;
+            return t2 - t1;
+          });
           const checkedOutRecord = records.find((r) => !!r.checkOut);
           if (checkedOutRecord) {
             setData(checkedOutRecord);
@@ -197,14 +202,18 @@ export function useMonthlyAttendance(userId, year, month) {
 
     const q = query(
       collection(db, "attendance"),
-      where("userId", "==", userId),
-      where("date", ">=", from),
-      where("date", "<=", to),
-      orderBy("date", "asc"),
+      where("userId", "==", userId)
     );
 
     const unsub = onSnapshot(q, (snap) => {
-      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      const records = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((d) => d.date >= from && d.date <= to);
+      records.sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+      setData(records);
+      setLoading(false);
+    }, (err) => {
+      console.error("[useMonthlyAttendance]", err);
       setLoading(false);
     });
 
@@ -254,9 +263,7 @@ export function useIsEmployeeOnLeave(userId) {
     const q = query(
       collection(db, "leaveRequests"),
       where("userId", "==", userId),
-      where("status", "==", "approved"),
-      where("fromDate", "<=", today),
-      orderBy("fromDate", "asc"),
+      where("status", "==", "approved")
     );
 
     const unsub = onSnapshot(
@@ -264,7 +271,7 @@ export function useIsEmployeeOnLeave(userId) {
       (snap) => {
         const hasLeave = snap.docs.some((doc) => {
           const leave = doc.data();
-          return leave.toDate >= today;
+          return leave.fromDate <= today && leave.toDate >= today;
         });
         setData(hasLeave);
         setLoading(false);
@@ -329,14 +336,19 @@ export function useAttendanceByDate(dateStr) {
 
     const q = query(
       collection(db, "attendance"),
-      where("date", "==", dateStr),
-      orderBy("checkIn", "asc"),
+      where("date", "==", dateStr)
     );
 
     const unsub = onSnapshot(
       q,
       (snap) => {
-        setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        docs.sort((a, b) => {
+          const t1 = a.checkIn?.toMillis?.() ?? 0;
+          const t2 = b.checkIn?.toMillis?.() ?? 0;
+          return t1 - t2;
+        });
+        setData(docs);
         setLoading(false);
       },
       (err) => {
@@ -711,41 +723,93 @@ export async function updateTaskStatus(taskId, status) {
 // MEETING HOOKS
 // ────────────────────────────────────────────────────────────
 
-export function useUpcomingMeetings() {
-  const [data, setData] = useState([]);
+/**
+ * useTodayMeetings — realtime listener for TODAY'S meetings ONLY.
+ *
+ * Key design decisions:
+ *  • Queries date == today (string "YYYY-MM-DD") — no future/past leakage.
+ *  • Meetings are stored with field `time` (HH:mm) by AdminMeetings.
+ *  • `endTime` is computed from `time + duration` if not stored.
+ *  • Client-side tick every 60 s re-filters expired meetings from
+ *    the list so the dashboard updates automatically when time passes.
+ *
+ * Returns:
+ *   activeMeetings  — today's meetings where end time has NOT passed
+ *   allTodayMeetings — every meeting today (for meeting pages)
+ *   loading
+ */
+export function useTodayMeetings() {
+  const [raw, setRaw] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [tick, setTick] = useState(0);
 
+  // Subscribe to today's meetings in Firestore (date == today, exact match)
+  // Sorted client-side to prevent composite index failed-precondition errors
   useEffect(() => {
     const today = getTodayStr();
-
     const q = query(
       collection(db, "meetings"),
-      where("date", ">=", today),
-      where("status", "==", "upcoming"),
-      orderBy("date", "asc"),
-      orderBy("time", "asc"),
-      limit(30),
+      where("date", "==", today)
     );
-
     const unsub = onSnapshot(q, (snap) => {
-      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      docs.sort((a, b) => (a.time || "").localeCompare(b.time || ""));
+      setRaw(docs);
+      setLoading(false);
+    }, (err) => {
+      console.error("[useTodayMeetings]", err);
       setLoading(false);
     });
-
     return unsub;
   }, []);
 
-  return { data, loading };
+  // Tick every 30 seconds so expired meetings are removed without refresh
+  useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Derive active meetings (end time not yet passed)
+  const now = new Date();
+  const allTodayMeetings = raw.map((m) => {
+    // Normalise end time: prefer stored endTime, otherwise compute from time+duration
+    const endTimeStr =
+      m.endTime ||
+      (m.duration && m.time
+        ? calculateEndTime(m.time, m.duration)
+        : m.time);
+    return { ...m, _endTimeStr: endTimeStr };
+  });
+
+  const activeMeetings = allTodayMeetings
+    .filter((m) => {
+      if (!m.date || !m._endTimeStr) return true; // Guard: show if missing fields
+      return new Date(`${m.date}T${m._endTimeStr}`) > now;
+    })
+    .sort((a, b) => (a.time || "").localeCompare(b.time || ""));
+
+  // Keep backward compat alias so existing code using useUpcomingMeetings still works
+  return {
+    data: activeMeetings,       // active (not-yet-expired) today meetings
+    allTodayMeetings,           // all today meetings incl. expired
+    loading,
+    _tick: tick,                // consumed internally
+  };
 }
-// ─────────────────────────────────────────────────────────────
-// ADD THIS HOOK to src/hooks/useFirestore.js
-// Paste it right after the existing useUpcomingMeetings hook.
-// ─────────────────────────────────────────────────────────────
 
 /**
- * useAllMeetings — fetches ALL meetings (upcoming + past).
- * Used by admin/lead scheduling pages to show full history
- * and correctly mark expired meetings.
+ * useUpcomingMeetings — backward-compatible alias for useTodayMeetings.
+ * Existing pages (AdminDashboard, EmployeeDashboard) call this.
+ * Now returns ONLY today's active meetings instead of all future ones.
+ */
+export function useUpcomingMeetings() {
+  return useTodayMeetings();
+}
+
+/**
+ * useAllMeetings — all meetings (for admin/lead scheduling pages).
+ * Fetches full history without a date filter.
+ * Simplified query without composite index: only orderBy("date", "desc")
  */
 export function useAllMeetings() {
   const [data, setData] = useState([]);
@@ -757,12 +821,21 @@ export function useAllMeetings() {
       orderBy("date", "desc"),
       limit(200),
     );
-
     const unsub = onSnapshot(q, (snap) => {
-      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      docs.sort((a, b) => {
+        const d1 = b.date || "";
+        const d2 = a.date || "";
+        const c = d1.localeCompare(d2);
+        if (c !== 0) return c;
+        return (b.time || "").localeCompare(a.time || "");
+      });
+      setData(docs);
+      setLoading(false);
+    }, (err) => {
+      console.error("[useAllMeetings]", err);
       setLoading(false);
     });
-
     return unsub;
   }, []);
 
@@ -1333,14 +1406,15 @@ export function useTeamMonthlyAttendance(memberIds, year, month) {
         collection(db, "attendance"),
         where("userId", "in", chunk),
         where("date", ">=", from),
-        where("date", "<=", to),
-        orderBy("date", "asc"),
+        where("date", "<=", to)
       );
       return onSnapshot(q, (snap) => {
         snap.docs.forEach((d) => { allDocs[d.id] = { id: d.id, ...d.data() }; });
         settled++;
         if (settled >= chunks.length) {
-          setData(Object.values(allDocs));
+          const docsList = Object.values(allDocs);
+          docsList.sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+          setData(docsList);
           setLoading(false);
         }
       });
@@ -1352,3 +1426,63 @@ export function useTeamMonthlyAttendance(memberIds, year, month) {
 
   return { data, loading };
 }
+
+// ────────────────────────────────────────────────────────────
+// DEPARTMENT HOOKS & ACTIONS
+// ────────────────────────────────────────────────────────────
+
+/**
+ * Real-time listener for the departments collection.
+ * Syncs active status and allows real-time dynamic additions/removals.
+ */
+export function useDepartments() {
+  const [departments, setDepartments] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const q = query(collection(db, "departments"), orderBy("name", "asc"));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setDepartments(list);
+        setLoading(false);
+      },
+      (err) => {
+        console.error("[useDepartments] error:", err);
+        setLoading(false);
+      }
+    );
+    return unsub;
+  }, []);
+
+  return { departments, loading };
+}
+
+/** Adds a new department to Firestore. */
+export async function addDepartment(name) {
+  if (!name || !name.trim()) throw new Error("Department name is required.");
+  await addDoc(collection(db, "departments"), {
+    name: name.trim(),
+    active: true,
+    createdAt: serverTimestamp(),
+  });
+}
+
+/** Toggles active status of a department. */
+export async function toggleDepartmentActive(deptId, active) {
+  if (!deptId) throw new Error("Department ID is required.");
+  const ref = doc(db, "departments", deptId);
+  await updateDoc(ref, {
+    active: !!active,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+/** Deletes a department from Firestore. */
+export async function deleteDepartment(deptId) {
+  if (!deptId) throw new Error("Department ID is required.");
+  const ref = doc(db, "departments", deptId);
+  await deleteDoc(ref);
+}
+

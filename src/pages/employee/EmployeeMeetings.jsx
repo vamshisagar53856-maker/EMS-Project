@@ -10,8 +10,12 @@ import {
   useAnnouncements,
   formatDate,
   markAnnouncementRead,
-  getTodayStr,
 } from "../../hooks/useFirestore";
+import {
+  getTodaysMeetings,
+  getMeetingState,
+  isEmployeeVisible,
+} from "../../utils/meetings";
 import { EMPLOYEE_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 
@@ -27,74 +31,39 @@ function fileIcon(name = "") {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Expiry checker
-// ─────────────────────────────────────────────────────────────
-function isExpired(date, endTime, time) {
-  if (!date) return false;
-
-  const end = endTime || time;
-
-  if (!end) return false;
-
-  return new Date(`${date}T${end}`) < new Date();
-}
-
-// ─────────────────────────────────────────────────────────────
-// Meeting status
-// ─────────────────────────────────────────────────────────────
-function getMeetingStatus(date, startTime, endTime, now = new Date()) {
-  const start = new Date(`${date}T${startTime}`);
-
-  const end = endTime
-    ? new Date(`${date}T${endTime}`)
-    : new Date(start.getTime() + 60 * 60 * 1000);
-
-  if (now < start) return "upcoming";
-
-  if (now <= end) return "live";
-
-  return "expired";
-}
-
-// ─────────────────────────────────────────────────────────────
-// Join allowed 10 mins before
-// ─────────────────────────────────────────────────────────────
-function canJoinMeeting(date, startTime) {
-  if (!date || !startTime) return false;
-
-  const now = new Date();
-
-  const meetingStart = new Date(`${date}T${startTime}`);
-
-  const activationTime = new Date(meetingStart.getTime() - 10 * 60 * 1000);
-
-  return now >= activationTime;
-}
-
-// ─────────────────────────────────────────────────────────────
 // Employee Meetings
 // ─────────────────────────────────────────────────────────────
 export function EmployeeMeetings() {
   const { userProfile } = useAuth();
 
-  const { todayMeetings, todayMeetingsLoading, joinMeeting, leaveMeeting } =
+  const { allTodayMeetings, todayMeetingsLoading, joinMeeting, leaveMeeting } =
     useMeeting();
 
+  const [listTab, setListTab] = useState("today");
   const [joining, setJoining] = useState({});
-  const [now, setNow] = useState(new Date());
+  const [, setTick] = useState(0);
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 10000);
+    const timer = setInterval(() => setTick((t) => t + 1), 10000);
 
     return () => clearInterval(timer);
   }, []);
 
-  const todayStr = getTodayStr();
+  // Categories
+  const todayActive = getTodaysMeetings(allTodayMeetings, userProfile);
+  const completedToday = (allTodayMeetings || []).filter(
+    (m) => isEmployeeVisible(m, userProfile) && getMeetingState(m, userProfile) === "COMPLETED"
+  );
+  const missedToday = (allTodayMeetings || []).filter(
+    (m) => isEmployeeVisible(m, userProfile) && getMeetingState(m, userProfile) === "MISSED"
+  );
 
-  // Today's meetings only
-  const todayMeetingsFiltered = todayMeetings
-    .filter((m) => m.date === todayStr && !isExpired(m.date, m.endTime, m.time))
-    .sort((a, b) => a.time.localeCompare(b.time));
+  const displayedMeetings =
+    listTab === "today"
+      ? todayActive
+      : listTab === "completed"
+        ? completedToday
+        : missedToday;
 
   async function handleJoin(meeting) {
     if (!userProfile?.uid) return;
@@ -131,9 +100,9 @@ export function EmployeeMeetings() {
 
   return (
     <Layout navItems={EMPLOYEE_NAV} panelLabel="My Portal">
-      <div className="page-header">
+      <div className="page-header" style={{ marginBottom: "1rem" }}>
         <div>
-          <h1 className="page-title">Today's Meetings</h1>
+          <h1 className="page-title">Meetings</h1>
 
           <p className="page-subtitle">
             {new Date().toLocaleDateString("en-IN", {
@@ -145,57 +114,67 @@ export function EmployeeMeetings() {
           </p>
         </div>
 
-        <span
-          className="card-badge"
-          style={{
-            alignSelf: "center",
-            fontSize: "0.8rem",
-          }}
-        >
-          {todayMeetingsFiltered.length} scheduled today
-        </span>
+        <div className="meetings-tab-toggle" style={{ display: "flex", gap: "0.5rem" }}>
+          <button
+            className={`meetings-tab-btn ${listTab === "today" ? "meetings-tab-btn--active" : ""}`}
+            onClick={() => setListTab("today")}
+          >
+            Today's Meetings ({todayActive.length})
+          </button>
+          <button
+            className={`meetings-tab-btn ${listTab === "completed" ? "meetings-tab-btn--active" : ""}`}
+            onClick={() => setListTab("completed")}
+          >
+            Completed ({completedToday.length})
+          </button>
+          <button
+            className={`meetings-tab-btn ${listTab === "missed" ? "meetings-tab-btn--active" : ""}`}
+            onClick={() => setListTab("missed")}
+          >
+            Missed ({missedToday.length})
+          </button>
+        </div>
       </div>
 
       {todayMeetingsLoading ? (
         <div className="card-loading">Loading…</div>
-      ) : todayMeetingsFiltered.length === 0 ? (
+      ) : displayedMeetings.length === 0 ? (
         <div className="card-empty" style={{ marginTop: "2rem" }}>
           <div
-  style={{
-    marginBottom: "0.5rem",
-    display: "flex",
-    justifyContent: "center",
-    alignItems: "center",
-  }}
->
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    fill="none"
-    viewBox="0 0 24 24"
-    strokeWidth={1.5}
-    stroke="currentColor"
-    width="32"
-    height="32"
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5"
-    />
-  </svg>
-</div>
-
-          No meetings scheduled for today.
+            style={{
+              marginBottom: "0.5rem",
+              display: "flex",
+              justifyContent: "center",
+              alignItems: "center",
+            }}
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              fill="none"
+              viewBox="0 0 24 24"
+              strokeWidth={1.5}
+              stroke="currentColor"
+              width="32"
+              height="32"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5"
+              />
+            </svg>
+          </div>
+          {listTab === "today"
+            ? "No active meetings scheduled for today."
+            : listTab === "completed"
+              ? "No completed meetings today."
+              : "No missed meetings today."}
         </div>
       ) : (
         <div className="meetings-full-list">
-          {todayMeetingsFiltered.map((m) => {
-            const expired = isExpired(m.date, m.endTime, m.time);
-
-            const canJoin = canJoinMeeting(m.date, m.time);
-
+          {displayedMeetings.map((m) => {
+            const state = getMeetingState(m, userProfile);
             const inThis = isInThisMeeting(m.id);
-
             const inOther = userProfile?.inMeeting && !inThis;
 
             return (
@@ -204,7 +183,7 @@ export function EmployeeMeetings() {
                 className={[
                   "meeting-card",
                   inThis ? "meeting-card--active" : "",
-                  expired ? "meeting-card--expired" : "",
+                  (state === "COMPLETED" || state === "MISSED") ? "meeting-card--expired" : "",
                 ].join(" ")}
               >
                 <div className="meeting-card-header">
@@ -217,13 +196,21 @@ export function EmployeeMeetings() {
                       alignItems: "center",
                     }}
                   >
-                    {expired ? (
+                    {state === "COMPLETED" ? (
                       <span className="status-pill status-pill--gray">
                         Completed
                       </span>
-                    ) : (
+                    ) : state === "MISSED" ? (
+                      <span className="status-pill status-pill--red" style={{ backgroundColor: "#ef4444", color: "#fff" }}>
+                        Missed
+                      </span>
+                    ) : state === "LIVE" ? (
                       <span className="status-pill status-pill--green">
                         Live
+                      </span>
+                    ) : (
+                      <span className="status-pill status-pill--orange" style={{ backgroundColor: "#f97316", color: "#fff" }}>
+                        Upcoming
                       </span>
                     )}
 
@@ -235,123 +222,146 @@ export function EmployeeMeetings() {
 
                 <div className="meeting-card-meta">
                   <span
-  style={{
-    display: "flex",
-    alignItems: "center",
-    gap: "6px",
-    flexWrap: "wrap",
-  }}
->
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    fill="none"
-    viewBox="0 0 24 24"
-    strokeWidth={1.5}
-    stroke="currentColor"
-    width="14"
-    height="14"
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5"
-    />
-  </svg>
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      strokeWidth={1.5}
+                      stroke="currentColor"
+                      width="14"
+                      height="14"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5"
+                      />
+                    </svg>
+                    {m.date}
 
-  {m.date}
+                    <span>·</span>
 
-  <span>·</span>
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      strokeWidth={1.5}
+                      stroke="currentColor"
+                      width="14"
+                      height="14"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
+                      />
+                    </svg>
 
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    fill="none"
-    viewBox="0 0 24 24"
-    strokeWidth={1.5}
-    stroke="currentColor"
-    width="14"
-    height="14"
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
-    />
-  </svg>
+                    {m.time}
+                  </span>
 
-  {m.time}
-</span>
+                  <span
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "6px",
+                    }}
+                  >
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      strokeWidth={1.5}
+                      stroke="currentColor"
+                      width="14"
+                      height="14"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z"
+                      />
+                    </svg>
 
-<span
-  style={{
-    display: "flex",
-    alignItems: "center",
-    gap: "6px",
-  }}
->
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    fill="none"
-    viewBox="0 0 24 24"
-    strokeWidth={1.5}
-    stroke="currentColor"
-    width="14"
-    height="14"
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z"
-    />
-  </svg>
-
-  {m.scheduledByName}
-</span>
+                    {m.scheduledByName}
+                  </span>
                 </div>
 
                 {m.agenda && <p className="meeting-card-agenda">{m.agenda}</p>}
 
                 <div className="meeting-card-actions">
                   {(() => {
-                    const status = getMeetingStatus(
-                      m.date,
-                      m.time,
-                      m.endTime,
-                      now,
-                    );
-
-                    // EXPIRED
-                    if (status === "expired") {
+                    // COMPLETED
+                    if (state === "COMPLETED") {
                       return (
                         <span
-  className="meeting-link-expired"
-  style={{
-    display: "flex",
-    alignItems: "center",
-    gap: "6px",
-  }}
->
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    fill="none"
-    viewBox="0 0 24 24"
-    strokeWidth={1.5}
-    stroke="currentColor"
-    width="14"
-    height="14"
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z"
-    />
-  </svg>
-
-  Meeting Ended
-</span>
+                          className="meeting-link-expired"
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "6px",
+                          }}
+                        >
+                          <svg
+                            xmlns="http://www.w3.org/2000/svg"
+                            fill="none"
+                            viewBox="0 0 24 24"
+                            strokeWidth={1.5}
+                            stroke="currentColor"
+                            width="14"
+                            height="14"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z"
+                            />
+                          </svg>
+                          Meeting Ended
+                        </span>
                       );
                     }
 
-                    // CURRENT MEETING
+                    // MISSED
+                    if (state === "MISSED") {
+                      return (
+                        <span
+                          className="meeting-link-expired"
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            color: "#ef4444"
+                          }}
+                        >
+                          <svg
+                            xmlns="http://www.w3.org/2000/svg"
+                            fill="none"
+                            viewBox="0 0 24 24"
+                            strokeWidth={1.5}
+                            stroke="currentColor"
+                            width="14"
+                            height="14"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              d="M9.75 9.75l4.5 4.5m0-4.5l-4.5 4.5M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                            />
+                          </svg>
+                          Meeting Missed
+                        </span>
+                      );
+                    }
+
+                    // CURRENT ACTIVE
                     if (inThis) {
                       return (
                         <div className="meeting-active-row">
@@ -371,25 +381,21 @@ export function EmployeeMeetings() {
                     }
 
                     // UPCOMING
-                    if (status === "upcoming") {
+                    if (state === "UPCOMING") {
+                      const start = new Date(`${m.date}T${m.time}`);
+                      const activationTime = new Date(start.getTime() - 10 * 60 * 1000);
                       return (
                         <button
                           className="btn-join-meeting"
-                          disabled={!canJoin}
+                          disabled={true}
                           style={{
-                            opacity: canJoin ? 1 : 0.7,
+                            opacity: 0.7,
                           }}
-                          onClick={() => canJoin && handleJoin(m)}
                         >
-                          {canJoin
-                            ? "Join Meeting →"
-                            : `Available at ${new Date(
-                                new Date(`${m.date}T${m.time}`).getTime() -
-                                  10 * 60 * 1000,
-                              ).toLocaleTimeString("en-IN", {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}`}
+                          Available 10 mins before ({activationTime.toLocaleTimeString("en-IN", {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })})
                         </button>
                       );
                     }
@@ -425,7 +431,7 @@ export function EmployeeMeetings() {
       )}
 
       {/* INFO NOTE */}
-        
+
     </Layout>
   );
 }

@@ -6,6 +6,7 @@ import { useLeadData } from "../../context/LeadContext";
 import { LEAD_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 import AttendanceCard from "../../components/attendance/AttendanceCard";
+import { isEmployeeVisible } from "../../utils/meetings";
 
 function calcHours(from, to) {
   return (to - from) / 3_600_000;
@@ -21,9 +22,11 @@ export default function LeadDashboard() {
     allAttendance,
     tasks,
     announcements,
-    todayMeetings,
+    todayMeetings: rawTodayMeetings,
     stats,
   } = useLeadData();
+
+  const todayMeetings = (rawTodayMeetings || []).filter((m) => isEmployeeVisible(m, userProfile));
 
   const {
     presentDays,
@@ -555,16 +558,23 @@ function openPopup(title, data) {
                       {m.date} · {m.time}
                     </span>
                   </div>
-                  {m.meetLink && (
-                    <a
-                      href={m.meetLink}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="meeting-join-btn"
-                    >
-                      Join
-                    </a>
-                  )}
+                  {m.meetLink && (() => {
+                    const now = new Date();
+                    const start = new Date(`${m.date}T${m.time}`);
+                    const joinWindow = new Date(start.getTime() - 10 * 60 * 1000);
+                    return now >= joinWindow ? (
+                      <a
+                        href={m.meetLink}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="meeting-join-btn"
+                      >
+                        Join
+                      </a>
+                    ) : (
+                      <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>{m.time}</span>
+                    );
+                  })()}
                 </div>
               ))}
             </div>

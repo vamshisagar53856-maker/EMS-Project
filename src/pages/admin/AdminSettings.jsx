@@ -1,6 +1,6 @@
 // src/pages/admin/AdminSettings.jsx
 import React, { useState, useEffect } from "react";
-import { useOrgSettings } from "../../hooks/useFirestore";
+import { useOrgSettings, useDepartments, addDepartment, toggleDepartmentActive, deleteDepartment } from "../../hooks/useFirestore";
 import { doc, setDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "../../firebase/config";
 import { createAdminProfile, createOrgSettings } from "../../firebase/schema";
@@ -80,7 +80,6 @@ export default function AdminSettings() {
     }
     setSaving(false);
   }
-
   // One-time seed function — run once on fresh deploy
   async function handleSeedDefaults() {
     setSeeding(true);
@@ -92,6 +91,76 @@ export default function AdminSettings() {
     }
     setSeeding(false);
   }
+
+  // ── Department Management State & Actions ───────────────
+  const { departments, loading: deptsLoading } = useDepartments();
+  const [newDeptName, setNewDeptName] = useState("");
+  const [deptMsg, setDeptMsg] = useState("");
+  const [addingDept, setAddingDept] = useState(false);
+
+  const handleSeedDepartments = async () => {
+    setAddingDept(true);
+    setDeptMsg("");
+    try {
+      const defaultDepts = [
+        "Engineering",
+        "Design",
+        "QA",
+        "HR",
+        "Finance",
+        "Operations",
+        "Administration"
+      ];
+      for (const d of defaultDepts) {
+        if (!departments.some(x => x.name.toLowerCase() === d.toLowerCase())) {
+          await addDepartment(d);
+        }
+      }
+      setDeptMsg("✅ Seeded default departments successfully!");
+    } catch (err) {
+      setDeptMsg("❌ " + err.message);
+    } finally {
+      setAddingDept(false);
+    }
+  };
+
+  const handleAddDept = async (e) => {
+    e.preventDefault();
+    if (!newDeptName.trim()) return;
+    setAddingDept(true);
+    setDeptMsg("");
+    try {
+      if (departments.some(d => d.name.toLowerCase() === newDeptName.trim().toLowerCase())) {
+        throw new Error("Department already exists.");
+      }
+      await addDepartment(newDeptName);
+      setNewDeptName("");
+      setDeptMsg("✅ Department added successfully!");
+    } catch (err) {
+      setDeptMsg("❌ " + err.message);
+    } finally {
+      setAddingDept(false);
+    }
+  };
+
+  const handleToggleDept = async (deptId, currentActive) => {
+    try {
+      await toggleDepartmentActive(deptId, !currentActive);
+    } catch (err) {
+      setDeptMsg("❌ " + err.message);
+    }
+  };
+
+  const handleDeleteDept = async (deptId) => {
+    if (!window.confirm("Are you sure you want to delete this department? Employees assigned to this department will not be automatically updated.")) return;
+    try {
+      await deleteDepartment(deptId);
+      setDeptMsg("✅ Department deleted successfully!");
+    } catch (err) {
+      setDeptMsg("❌ " + err.message);
+    }
+  };
+
 
   return (
     <Layout navItems={ADMIN_NAV} panelLabel="Admin Panel">
@@ -216,6 +285,101 @@ export default function AdminSettings() {
                 {saving ? "Saving…" : "Update Policy"}
               </button>
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Department Management ────────────────────────────── */}
+      <div className="form-card" style={{ marginTop: "1.5rem" }}>
+        <h3 className="form-card-title">Department Management</h3>
+        <p className="page-subtitle" style={{ marginBottom: "1.5rem", color: "#666" }}>
+          Manage departments dynamically. Active departments will automatically populate dropdown lists across the application in real-time.
+        </p>
+
+        {deptMsg && (
+          <div className={deptMsg.startsWith("✅") ? "form-success" : "form-error"} style={{ marginBottom: "1.5rem" }}>
+            {deptMsg}
+          </div>
+        )}
+
+        <div className="two-col-layout" style={{ gap: "2rem", gridTemplateColumns: "1fr 2fr" }}>
+          <div>
+            <h4 style={{ fontSize: "1rem", fontWeight: "600", marginBottom: "0.75rem", color: "var(--text-primary)" }}>Add New Department</h4>
+            <form onSubmit={handleAddDept}>
+              <div className="form-group">
+                <label>Department Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g. AI & ML, Sales"
+                  value={newDeptName}
+                  onChange={(e) => setNewDeptName(e.target.value)}
+                  disabled={addingDept}
+                />
+              </div>
+              <div style={{ display: "flex", gap: "0.5rem" }}>
+                <button type="submit" className="btn-primary" disabled={addingDept || !newDeptName.trim()}>
+                  {addingDept ? "Adding..." : "Add"}
+                </button>
+                {departments.length === 0 && (
+                  <button type="button" className="btn-secondary" onClick={handleSeedDepartments} disabled={addingDept} style={{ background: "transparent", border: "1px solid var(--border)", padding: "0.5rem 1rem", borderRadius: "var(--radius)", color: "var(--text-primary)" }}>
+                    Seed Defaults
+                  </button>
+                )}
+              </div>
+            </form>
+          </div>
+
+          <div>
+            <h4 style={{ fontSize: "1rem", fontWeight: "600", marginBottom: "0.75rem", color: "var(--text-primary)" }}>Active & Scale Departments</h4>
+            {deptsLoading ? (
+              <p>Loading departments...</p>
+            ) : departments.length === 0 ? (
+              <div className="card-empty" style={{ padding: "2rem", textAlign: "center" }}>
+                <p style={{ marginBottom: "1rem" }}>No departments found.</p>
+                <button type="button" className="btn-primary" onClick={handleSeedDepartments}>
+                  Seed Default Departments
+                </button>
+              </div>
+            ) : (
+              <div className="data-table-wrap" style={{ maxHeight: "300px", overflowY: "auto" }}>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Department Name</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {departments.map((dept) => (
+                      <tr key={dept.id}>
+                        <td style={{ fontWeight: "600" }}>{dept.name}</td>
+                        <td>
+                          <span
+                            className={`status-pill ${dept.active ? "status-pill--green" : "status-pill--red"}`}
+                            onClick={() => handleToggleDept(dept.id, dept.active)}
+                            style={{ cursor: "pointer", userSelect: "none" }}
+                            title="Click to toggle status"
+                          >
+                            {dept.active ? "Active" : "Inactive"}
+                          </span>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn-text-danger"
+                            onClick={() => handleDeleteDept(dept.id)}
+                            style={{ color: "var(--red, #ef4444)", background: "none", border: "none", cursor: "pointer", fontSize: "0.85rem", fontWeight: "600" }}
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       </div>

@@ -143,6 +143,26 @@ import { db } from "./config";
 // }
 
 // ──────────────────────────────────────────────
+// COLLECTION: teamRemovalRequests/{requestId}
+// Workflow: Team Lead requests removal → Admin approves/rejects
+// Only Admin can finalize employee removal from team
+// ──────────────────────────────────────────────
+// {
+//   employeeId: string,
+//   employeeUid: string,
+//   employeeName: string,
+//   teamLeadId: string,          // uid of requesting lead
+//   teamLeadName: string,
+//   reason: string,              // optional removal reason
+//   requestedAt: Timestamp,
+//   status: "PENDING_ADMIN" | "APPROVED" | "REJECTED",
+//   approvedBy: string | null,   // admin uid (null until approved/rejected)
+//   approvedAt: Timestamp | null,
+//   rejectionReason: string | null,
+//   updatedAt: Timestamp,
+// }
+
+// ──────────────────────────────────────────────
 // COLLECTION: messages/{conversationId}/msgs/{msgId}
 // conversationId = sorted join of two uids e.g. "uid1_uid2"
 // ──────────────────────────────────────────────
