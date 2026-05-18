@@ -7,10 +7,8 @@
 import React, { useState, useMemo } from "react";
 import { useAuth } from "../../context/AuthContext";
 import {
-  useAllMeetings,
-  joinMeeting,
-  leaveMeeting,
   calculateEndTime,
+  useDepartments,
 } from "../../hooks/useFirestore";
 import {
   collection,
@@ -22,13 +20,15 @@ import {
 import { db } from "../../firebase/config";
 import { LEAD_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
+import { useMeeting } from "../../context/MeetingContext";
+import {
+  getTodayStr,
+  getTodaysMeetings,
+  getMeetingState,
+  isEmployeeVisible,
+} from "../../utils/meetings";
 
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-function getTodayStr() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
 
 function getAllowedDays(type, custom) {
   if (type === "mon-fri") return [1, 2, 3, 4, 5];
@@ -53,27 +53,15 @@ function getDatesBetween(startStr, endStr, allowedDays) {
   return dates;
 }
 
-function isMeetingExpired(date, endTime, time) {
-  if (!date) return false;
-  const end = endTime || time;
-  if (!end) return false;
-  return new Date(`${date}T${end}`) < new Date();
-}
-
-function getMeetingStatus(date, startTime, endTime, now = new Date()) {
-  const start = new Date(`${date}T${startTime}`);
-  const end = endTime
-    ? new Date(`${date}T${endTime}`)
-    : new Date(start.getTime() + 3600000);
-  if (now < start) return "upcoming";
-  if (now <= end) return "live";
-  return "expired";
-}
-
 export default function LeadMeetings() {
   const { userProfile } = useAuth();
-  const { data: meetings, loading } = useAllMeetings();
+  const { allTodayMeetings, todayMeetingsLoading, joinMeeting, leaveMeeting } = useMeeting();
   const today = getTodayStr();
+
+  const { departments } = useDepartments();
+  const activeDepts = departments && departments.length > 0
+    ? departments.filter((d) => d.active).map((d) => d.name)
+    : ["Engineering", "Design", "QA", "HR", "Finance", "Operations", "Administration"];
 
   const [form, setForm] = useState({
     title: "",
@@ -90,11 +78,11 @@ export default function LeadMeetings() {
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
   const [joining, setJoining] = useState({});
-  const [listTab, setListTab] = useState("upcoming");
-  const [now, setNow] = useState(new Date());
+  const [listTab, setListTab] = useState("today");
+  const [, setTick] = useState(0);
 
   React.useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 10000);
+    const timer = setInterval(() => setTick((t) => t + 1), 10000);
     return () => clearInterval(timer);
   }, []);
 
@@ -208,7 +196,7 @@ export default function LeadMeetings() {
     if (!userProfile?.uid) return;
     setJoining((p) => ({ ...p, [meeting.id]: true }));
     try {
-      await joinMeeting(userProfile.uid, meeting.id);
+      await joinMeeting(meeting.id, userProfile.uid);
       if (meeting.meetLink)
         window.open(meeting.meetLink, "_blank", "noopener,noreferrer");
     } catch (err) {
@@ -225,22 +213,21 @@ export default function LeadMeetings() {
   const isInThisMeeting = (id) =>
     userProfile?.inMeeting && userProfile?.currentMeetingId === id;
 
-  // Upcoming: only TODAY's non-expired meetings
-  const upcomingMeetings = meetings
-    .filter(
-      (m) => m.date === today && !isMeetingExpired(m.date, m.endTime, m.time),
-    )
-    .sort((a, b) => a.time.localeCompare(b.time));
-
-  // Completed: only TODAY's expired meetings
-  const completedMeetings = meetings
-    .filter(
-      (m) => m.date === today && isMeetingExpired(m.date, m.endTime, m.time),
-    )
-    .sort((a, b) => a.time.localeCompare(b.time));
+  // Categories
+  const todayActive = getTodaysMeetings(allTodayMeetings, userProfile);
+  const completedToday = (allTodayMeetings || []).filter(
+    (m) => isEmployeeVisible(m, userProfile) && getMeetingState(m, userProfile) === "COMPLETED"
+  );
+  const missedToday = (allTodayMeetings || []).filter(
+    (m) => isEmployeeVisible(m, userProfile) && getMeetingState(m, userProfile) === "MISSED"
+  );
 
   const displayedMeetings =
-    listTab === "upcoming" ? upcomingMeetings : completedMeetings;
+    listTab === "today"
+      ? todayActive
+      : listTab === "completed"
+      ? completedToday
+      : missedToday;
 
   return (
     <Layout navItems={LEAD_NAV} panelLabel="Team Lead Panel">
@@ -413,10 +400,9 @@ export default function LeadMeetings() {
               >
                 <option value="all">All Employees</option>
                 <option value="leads">Team Leads Only</option>
-                <option value="Engineering">Engineering</option>
-                <option value="Design">Design</option>
-                <option value="QA">QA</option>
-                <option value="HR">HR</option>
+                {activeDepts.map((d) => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
               </select>
             </div>
 
@@ -441,38 +427,53 @@ export default function LeadMeetings() {
         <div className="dashboard-card">
           <div className="card-header">
             <h3 className="card-title">Meetings</h3>
-            <div className="meetings-tab-toggle">
+            <div className="meetings-tab-toggle" style={{ display: "flex", gap: "0.5rem" }}>
               <button
-                className={`meetings-tab-btn ${listTab === "upcoming" ? "meetings-tab-btn--active" : ""}`}
-                onClick={() => setListTab("upcoming")}
+                className={`meetings-tab-btn ${listTab === "today" ? "meetings-tab-btn--active" : ""}`}
+                onClick={() => setListTab("today")}
               >
-                Upcoming ({upcomingMeetings.length})
+                Today ({todayActive.length})
               </button>
               <button
                 className={`meetings-tab-btn ${listTab === "completed" ? "meetings-tab-btn--active" : ""}`}
                 onClick={() => setListTab("completed")}
               >
-                Completed ({completedMeetings.length})
+                Completed ({completedToday.length})
+              </button>
+              <button
+                className={`meetings-tab-btn ${listTab === "missed" ? "meetings-tab-btn--active" : ""}`}
+                onClick={() => setListTab("missed")}
+              >
+                Missed ({missedToday.length})
               </button>
             </div>
           </div>
 
-          {loading ? (
+          {todayMeetingsLoading ? (
             <div className="card-loading">Loading…</div>
           ) : displayedMeetings.length === 0 ? (
             <div className="card-empty">
-              {listTab === "upcoming"
-                ? "No upcoming meetings."
-                : "No completed meetings yet."}
+              {listTab === "today"
+                ? "No active meetings scheduled for today."
+                : listTab === "completed"
+                ? "No completed meetings today."
+                : "No missed meetings today."}
             </div>
           ) : (
             <div className="meetings-full-list">
               {displayedMeetings.map((m) => {
-                const expired = isMeetingExpired(m.date, m.endTime, m.time);
+                const state = getMeetingState(m, userProfile);
+                const inThis = isInThisMeeting(m.id);
+                const inOther = userProfile?.inMeeting && !inThis;
+
                 return (
                   <div
                     key={m.id}
-                    className={`meeting-card ${isInThisMeeting(m.id) ? "meeting-card--active" : ""} ${expired ? "meeting-card--expired" : ""}`}
+                    className={[
+                      "meeting-card",
+                      inThis ? "meeting-card--active" : "",
+                      (state === "COMPLETED" || state === "MISSED") ? "meeting-card--expired" : "",
+                    ].join(" ")}
                   >
                     <div className="meeting-card-header">
                       <span className="meeting-card-title">{m.title}</span>
@@ -483,9 +484,21 @@ export default function LeadMeetings() {
                           alignItems: "center",
                         }}
                       >
-                        {expired && (
+                        {state === "COMPLETED" ? (
                           <span className="status-pill status-pill--gray">
                             Completed
+                          </span>
+                        ) : state === "MISSED" ? (
+                          <span className="status-pill status-pill--red" style={{ backgroundColor: "#ef4444", color: "#fff" }}>
+                            Missed
+                          </span>
+                        ) : state === "LIVE" ? (
+                          <span className="status-pill status-pill--green">
+                            Live
+                          </span>
+                        ) : (
+                          <span className="status-pill status-pill--orange" style={{ backgroundColor: "#f97316", color: "#fff" }}>
+                            Upcoming
                           </span>
                         )}
                         <span className="status-pill status-pill--blue">
@@ -514,20 +527,71 @@ export default function LeadMeetings() {
                     )}
                     <div className="meeting-card-actions">
                       {(() => {
-                        const status = getMeetingStatus(
-                          m.date,
-                          m.time,
-                          m.endTime,
-                          now,
-                        );
-                        if (status === "expired") {
+                        // COMPLETED
+                        if (state === "COMPLETED") {
                           return (
-                            <span className="meeting-link-expired">
-                              🔒 Meeting Ended
+                            <span
+                              className="meeting-link-expired"
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "6px",
+                              }}
+                            >
+                              <svg
+                                xmlns="http://www.w3.org/2000/svg"
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                strokeWidth={1.5}
+                                stroke="currentColor"
+                                width="14"
+                                height="14"
+                              >
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z"
+                                />
+                              </svg>
+                              Meeting Ended
                             </span>
                           );
                         }
-                        if (isInThisMeeting(m.id)) {
+
+                        // MISSED
+                        if (state === "MISSED") {
+                          return (
+                            <span
+                              className="meeting-link-expired"
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "6px",
+                                color: "#ef4444"
+                              }}
+                            >
+                              <svg
+                                xmlns="http://www.w3.org/2000/svg"
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                strokeWidth={1.5}
+                                stroke="currentColor"
+                                width="14"
+                                height="14"
+                              >
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  d="M9.75 9.75l4.5 4.5m0-4.5l-4.5 4.5M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                                />
+                              </svg>
+                              Meeting Missed
+                            </span>
+                          );
+                        }
+
+                        // ACTIVE
+                        if (inThis) {
                           return (
                             <div className="meeting-active-row">
                               <span className="meeting-active-indicator">
@@ -543,27 +607,35 @@ export default function LeadMeetings() {
                             </div>
                           );
                         }
-                        if (status === "upcoming") {
+
+                        // UPCOMING
+                        if (state === "UPCOMING") {
+                          const start = new Date(`${m.date}T${m.time}`);
+                          const activationTime = new Date(start.getTime() - 10 * 60 * 1000);
                           return (
                             <button
                               className="btn-join-meeting"
-                              disabled
-                              style={{ opacity: 0.7 }}
+                              disabled={true}
+                              style={{
+                                opacity: 0.7,
+                              }}
                             >
-                              Starts at {m.time}
+                              Available 10 mins before ({activationTime.toLocaleTimeString("en-IN", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })})
                             </button>
                           );
                         }
+
                         // LIVE
                         return m.meetLink ? (
                           <button
                             className="btn-join-meeting"
                             onClick={() => handleJoin(m)}
-                            disabled={joining[m.id] || userProfile?.inMeeting}
+                            disabled={joining[m.id] || inOther}
                             title={
-                              userProfile?.inMeeting
-                                ? "You're already in another meeting"
-                                : ""
+                              inOther ? "You're already in another meeting" : ""
                             }
                           >
                             {joining[m.id] ? "Joining…" : "Join Meeting →"}

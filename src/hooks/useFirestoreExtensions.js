@@ -18,6 +18,8 @@ import {
   updateDoc,
   deleteDoc,
   getDocs,
+  getDoc,
+  writeBatch,
   serverTimestamp,
 } from "firebase/firestore";
 import { db } from "../firebase/config.js";
@@ -235,12 +237,20 @@ export function usePendingShiftRequests() {
   useEffect(() => {
     const q = query(
       collection(db, "shiftAssignments"),
-      where("status", "==", "PENDING_ADMIN"),
-      orderBy("createdAt", "desc"),
+      where("status", "==", "PENDING_ADMIN")
     );
 
     const unsub = onSnapshot(q, (snap) => {
-      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      docs.sort((a, b) => {
+        const t1 = a.createdAt?.toMillis?.() ?? 0;
+        const t2 = b.createdAt?.toMillis?.() ?? 0;
+        return t2 - t1; // desc
+      });
+      setData(docs);
+      setLoading(false);
+    }, (err) => {
+      console.error("[usePendingShiftRequests]", err);
       setLoading(false);
     });
     return unsub;
@@ -399,8 +409,8 @@ export function resolveEmployeeStatus(
         activeBreak.breakType === "lunch"
           ? "On Lunch Break"
           : activeBreak.breakType === "tea1"
-          ? "On Tea Break 1"
-          : "On Tea Break 2";
+            ? "On Tea Break 1"
+            : "On Tea Break 2";
       return { status: "on_break", label: breakLabel, color: "amber" };
     }
     return { status: "active", label: "Working", color: "green" };
@@ -442,4 +452,171 @@ export function useEmployeeStatuses(employees, todayAtt, allLeaves, holidays) {
   }
 
   return statusMap;
+}
+
+// ────────────────────────────────────────────────────────────
+// TEAM REMOVAL REQUESTS HOOKS
+// Workflow: Team Lead requests removal → Admin approves/rejects
+// ────────────────────────────────────────────────────────────
+
+/**
+ * usePendingRemovalRequests — real-time listener for all PENDING_ADMIN removal requests.
+ * Admin sees these on the Admin Employees page.
+ */
+export function usePendingRemovalRequests() {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    // Simple query: only filter by status to avoid index requirement
+    const q = query(
+      collection(db, "teamRemovalRequests"),
+      where("status", "==", "PENDING_ADMIN"),
+    );
+
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        // Sort client-side to avoid Firestore index errors
+        const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        docs.sort(
+          (a, b) =>
+            (b.requestedAt?.toMillis?.() ?? 0) -
+            (a.requestedAt?.toMillis?.() ?? 0),
+        );
+        setData(docs);
+        setLoading(false);
+      },
+      (err) => {
+        console.error("[usePendingRemovalRequests]", err.code, err.message);
+        setLoading(false);
+      },
+    );
+    return unsub;
+  }, []);
+
+  return { data, loading };
+}
+
+/**
+ * createRemovalRequest — Team Lead submits a removal request.
+ * @param {{employeeId, employeeUid, employeeName, teamLeadId, teamLeadName, reason}} params
+ */
+export async function createRemovalRequest({
+  employeeId,
+  employeeUid,
+  employeeName,
+  teamLeadId,
+  teamLeadName,
+  reason = "",
+}) {
+  await addDoc(collection(db, "teamRemovalRequests"), {
+    employeeId,
+    employeeUid,
+    employeeName,
+    teamLeadId,
+    teamLeadName,
+    reason,
+    requestedAt: serverTimestamp(),
+    status: "PENDING_ADMIN",
+    approvedBy: null,
+    approvedAt: null,
+    rejectionReason: null,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+/**
+ * approveRemovalRequest — Admin approves removal and executes the removal process.
+ * This performs the actual employee removal (same as the old direct deletion):
+ *   1. Unassign user from team
+ *   2. Cancel pending leave requests
+ *   3. Unassign open tasks
+ * @param {string} requestId - removal request document ID
+ * @param {string} adminUid - approving admin's UID
+ */
+export async function approveRemovalRequest(requestId, adminUid) {
+  // Get the request document directly by ID
+  const requestRef = doc(db, "teamRemovalRequests", requestId);
+  const requestSnap = await getDoc(requestRef);
+
+  if (!requestSnap.exists()) throw new Error("Removal request not found");
+
+  const request = { id: requestSnap.id, ...requestSnap.data() };
+  const employeeUid = request.employeeUid;
+
+  // Execute the removal (batch operation - same as before)
+  const batch = writeBatch(db);
+
+  // 1. Unassign user from team
+  batch.update(doc(db, "users", employeeUid), {
+    teamId: null,
+    teamLeadId: null,
+    managerId: null,
+    updatedAt: serverTimestamp(),
+  });
+
+  // 2. Cancel their pending leave requests
+  const leaveSnap = await getDocs(
+    query(
+      collection(db, "leaveRequests"),
+      where("userId", "==", employeeUid),
+      where("status", "in", ["pending_lead", "pending_admin"]),
+    ),
+  );
+  leaveSnap.forEach((d) => {
+    batch.update(d.ref, {
+      status: "rejected",
+      rejectedBy: adminUid,
+      rejectedAt: serverTimestamp(),
+      rejectedReason: "Employee removed from team by admin",
+      updatedAt: serverTimestamp(),
+    });
+  });
+
+  // 3. Unassign open tasks
+  const taskSnap = await getDocs(
+    query(
+      collection(db, "tasks"),
+      where("assignedTo", "==", employeeUid),
+      where("status", "in", ["pending", "in_progress"]),
+    ),
+  );
+  taskSnap.forEach((d) => {
+    batch.update(d.ref, {
+      assignedTo: null,
+      assignedToName: `[Removed] ${request.employeeName}`,
+      updatedAt: serverTimestamp(),
+    });
+  });
+
+  // 4. Mark the removal request as APPROVED
+  batch.update(doc(db, "teamRemovalRequests", requestId), {
+    status: "APPROVED",
+    approvedBy: adminUid,
+    approvedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  await batch.commit();
+}
+
+/**
+ * rejectRemovalRequest — Admin rejects the removal request.
+ * @param {string} requestId
+ * @param {string} adminUid - rejecting admin's UID
+ * @param {string} rejectionReason - why it was rejected
+ */
+export async function rejectRemovalRequest(
+  requestId,
+  adminUid,
+  rejectionReason = "",
+) {
+  await updateDoc(doc(db, "teamRemovalRequests", requestId), {
+    status: "REJECTED",
+    approvedBy: adminUid,
+    approvedAt: serverTimestamp(),
+    rejectionReason,
+    updatedAt: serverTimestamp(),
+  });
 }

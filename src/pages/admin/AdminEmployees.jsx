@@ -1,40 +1,45 @@
 // src/pages/admin/AdminEmployees.jsx
 // ============================================================
 // Admin creates / manages employees.
-// FIX: Passes adminEmail + adminPassword to signup() so the
-//      admin session is restored after creating a new user.
+// Handles removal requests from Team Leads (requiring Admin approval).
 // ============================================================
 
 import React, { useState } from "react";
 import { useAuth } from "../../context/AuthContext";
-import { useAllUsers } from "../../hooks/useFirestore";
-import { useShifts } from "../../hooks/useFirestoreExtensions";
+import { useAllUsers, useDepartments } from "../../hooks/useFirestore";
+import {
+  useShifts,
+  usePendingRemovalRequests,
+  approveRemovalRequest,
+  rejectRemovalRequest,
+} from "../../hooks/useFirestoreExtensions";
 import { ADMIN_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 import EmployeeOverviewDrawer from "../../components/common/EmployeeOverviewDrawer";
 import { doc, updateDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "../../firebase/config";
 
-const DEPTS = [
-  "Engineering",
-  "Design",
-  "QA",
-  "HR",
-  "Finance",
-  "Operations",
-  "Administration",
-];
-
 export default function AdminEmployees() {
   const { signup, userProfile } = useAuth();
   const { data: shifts } = useShifts();
   const { data: users, loading } = useAllUsers();
+  const { departments } = useDepartments();
+  
+  const activeDepts = departments && departments.length > 0
+    ? departments.filter((d) => d.active).map((d) => d.name)
+    : ["Engineering", "Design", "QA", "HR", "Finance", "Operations", "Administration"];
+
+  const { data: pendingRemovalRequests, loading: removalReqsLoading } =
+    usePendingRemovalRequests();
   const leads = users.filter((u) => u.role === "lead");
 
   const [showForm, setShowForm] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [viewUser, setViewUser] = useState(null);
+  const [approvingRemoval, setApprovingRemoval] = useState({});
+  const [rejectingRemoval, setRejectingRemoval] = useState({});
+  const [removalMsg, setRemovalMsg] = useState("");
 
   const [formData, setFormData] = useState({
     displayName: "",
@@ -66,10 +71,10 @@ export default function AdminEmployees() {
   const [creating, setCreating] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [createErr, setCreateErr] = useState("");
-const [createOk, setCreateOk] = useState("");
-const [fieldErrors, setFieldErrors] = useState({});
-const [showPassword, setShowPassword] = useState(false);
-const [showAdminPassword, setShowAdminPassword] = useState(false);
+  const [createOk, setCreateOk] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [showPassword, setShowPassword] = useState(false);
+  const [showAdminPassword, setShowAdminPassword] = useState(false);
   const [searchQ, setSearchQ] = useState("");
   const [filterRole, setFilterRole] = useState("all");
 
@@ -84,15 +89,21 @@ const [showAdminPassword, setShowAdminPassword] = useState(false);
     // Intern filter
     let matchIntern = true;
     if (filterIntern === "intern") matchIntern = u.employmentType === "intern";
-    else if (filterIntern === "full-time") matchIntern = u.employmentType !== "intern";
+    else if (filterIntern === "full-time")
+      matchIntern = u.employmentType !== "intern";
     else if (filterIntern === "completing") {
-      if (u.employmentType !== "intern" || !u.internshipEndDate) { matchIntern = false; }
-      else {
-        const daysLeft = Math.ceil((new Date(u.internshipEndDate) - new Date()) / 86400000);
+      if (u.employmentType !== "intern" || !u.internshipEndDate) {
+        matchIntern = false;
+      } else {
+        const daysLeft = Math.ceil(
+          (new Date(u.internshipEndDate) - new Date()) / 86400000,
+        );
         matchIntern = daysLeft > 0 && daysLeft <= 30;
       }
     } else if (filterIntern === "completed") {
-      matchIntern = u.internshipStatus === "completed" || u.internshipStatus === "converted";
+      matchIntern =
+        u.internshipStatus === "completed" ||
+        u.internshipStatus === "converted";
     }
     return matchQ && matchRole && matchIntern;
   });
@@ -101,50 +112,40 @@ const [showAdminPassword, setShowAdminPassword] = useState(false);
     setFormData((p) => ({ ...p, [e.target.name]: e.target.value }));
   }
   function validateForm() {
-  const errors = {};
+    const errors = {};
 
-  // Full Name
-  if (!formData.displayName.trim()) {
-    errors.displayName = "Full name is required";
-  } else if (
-    !/^[A-Za-z ]+$/.test(formData.displayName)
-  ) {
-    errors.displayName =
-      "Name should contain only letters and spaces";
+    // Full Name
+    if (!formData.displayName.trim()) {
+      errors.displayName = "Full name is required";
+    } else if (!/^[A-Za-z ]+$/.test(formData.displayName)) {
+      errors.displayName = "Name should contain only letters and spaces";
+    }
+
+    // Email
+    if (!formData.email.trim()) {
+      errors.email = "Email is required";
+    } else if (!/^[A-Za-z0-9@._-]+$/.test(formData.email)) {
+      errors.email = "Email contains invalid characters";
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
+      errors.email = "Enter a valid email address";
+    }
+
+    // Password
+    if (!formData.password.trim()) {
+      errors.password = "Password is required";
+    } else if (formData.password.length < 6) {
+      errors.password = "Password must be at least 6 characters";
+    }
+
+    setFieldErrors(errors);
+
+    return Object.keys(errors).length === 0;
   }
 
-  // Email
-  if (!formData.email.trim()) {
-    errors.email = "Email is required";
-  } else if (
-    !/^[A-Za-z0-9@._-]+$/.test(formData.email)
-  ) {
-    errors.email =
-      "Email contains invalid characters";
-  } else if (
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)
-  ) {
-    errors.email =
-      "Enter a valid email address";
-  }
+  async function handleCreate(e) {
+    e.preventDefault();
 
-  // Password
-  if (!formData.password.trim()) {
-    errors.password = "Password is required";
-  } else if (formData.password.length < 6) {
-    errors.password =
-      "Password must be at least 6 characters";
-  }
-
-  setFieldErrors(errors);
-
-  return Object.keys(errors).length === 0;
-}
-
-async function handleCreate(e) {
-  e.preventDefault();
-
-  if (!validateForm()) return;
+    if (!validateForm()) return;
     setCreateErr("");
     setCreateOk("");
     if (!adminPassword) {
@@ -266,9 +267,12 @@ async function handleCreate(e) {
         designation: editData.designation,
         employeeId: editData.employeeId,
         teamId: editData.role === "employee" ? editData.teamId || null : null,
-        managerId: editData.role === "employee" ? editData.teamId || null : null,
-        teamLeadId: editData.role === "employee" ? editData.teamId || null : null,
-        teamLeadName: editData.role === "employee" ? lead?.displayName || "" : "",
+        managerId:
+          editData.role === "employee" ? editData.teamId || null : null,
+        teamLeadId:
+          editData.role === "employee" ? editData.teamId || null : null,
+        teamLeadName:
+          editData.role === "employee" ? lead?.displayName || "" : "",
         shiftId: editData.shiftId || null,
         employmentType: editData.employmentType || "full-time",
         isActive: editData.isActive,
@@ -283,6 +287,58 @@ async function handleCreate(e) {
       setCreateErr(err.message || "Failed to update user.");
     }
     setUpdating(false);
+  }
+
+  // ─────────────────────────────────────────
+  // REMOVAL REQUEST HANDLERS
+  // ─────────────────────────────────────────
+
+  async function handleApproveRemoval(requestId, employeeUid) {
+    if (
+      !window.confirm(
+        `Approve this removal request? The employee will be removed from their team.`,
+      )
+    )
+      return;
+
+    setApprovingRemoval((p) => ({ ...p, [requestId]: true }));
+    setRemovalMsg("");
+
+    try {
+      await approveRemovalRequest(requestId, userProfile.uid);
+      setRemovalMsg(`✅ Employee removed successfully.`);
+      // Auto-clear message after 3 seconds
+      setTimeout(() => setRemovalMsg(""), 3000);
+    } catch (err) {
+      console.error("[AdminEmployees] approve removal error:", err);
+      setRemovalMsg(`❌ Failed to approve removal: ${err.message}`);
+    }
+
+    setApprovingRemoval((p) => ({ ...p, [requestId]: false }));
+  }
+
+  async function handleRejectRemoval(requestId) {
+    const reason = prompt("Why are you rejecting this removal request?");
+    if (reason === null) return;
+
+    setRejectingRemoval((p) => ({ ...p, [requestId]: true }));
+    setRemovalMsg("");
+
+    try {
+      await rejectRemovalRequest(
+        requestId,
+        userProfile.uid,
+        reason || "Rejected by Admin",
+      );
+      setRemovalMsg(`✅ Removal request rejected.`);
+      // Auto-clear message after 3 seconds
+      setTimeout(() => setRemovalMsg(""), 3000);
+    } catch (err) {
+      console.error("[AdminEmployees] reject removal error:", err);
+      setRemovalMsg(`❌ Failed to reject removal: ${err.message}`);
+    }
+
+    setRejectingRemoval((p) => ({ ...p, [requestId]: false }));
   }
 
   return (
@@ -310,6 +366,123 @@ async function handleCreate(e) {
       {/* Success message */}
       {createOk && <div className="form-success">{createOk}</div>}
       {createErr && <div className="form-error">{createErr}</div>}
+      {removalMsg && (
+        <div
+          className={
+            removalMsg.startsWith("✅") ? "form-success" : "form-error"
+          }
+          style={{ marginBottom: "1rem" }}
+        >
+          {removalMsg}
+        </div>
+      )}
+
+      {/* Pending Removal Requests Section */}
+      {pendingRemovalRequests.length > 0 && (
+        <div className="form-card" style={{ marginBottom: "1.5rem" }}>
+          <h3 className="form-card-title">
+            Pending Removal Requests ({pendingRemovalRequests.length})
+          </h3>
+          <p className="text-muted mt-1" style={{ marginBottom: "1rem" }}>
+            Team Leads have requested removal of these employees. Review and
+            approve or reject each request.
+          </p>
+
+          {removalReqsLoading ? (
+            <div style={{ padding: "1rem" }}>Loading requests…</div>
+          ) : (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "0.75rem",
+              }}
+            >
+              {pendingRemovalRequests.map((req) => (
+                <div
+                  key={req.id}
+                  style={{
+                    padding: "0.875rem",
+                    border: "1px solid var(--border)",
+                    borderRadius: "6px",
+                    backgroundColor: "var(--bg-secondary)",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "1rem",
+                  }}
+                >
+                  <div style={{ flex: 1 }}>
+                    <div
+                      style={{
+                        fontWeight: "500",
+                        marginBottom: "0.25rem",
+                      }}
+                    >
+                      {req.employeeName}
+                      {req.employeeId && (
+                        <span
+                          style={{
+                            fontSize: "0.75rem",
+                            color: "var(--text-muted)",
+                            marginLeft: "0.5rem",
+                          }}
+                        >
+                          ({req.employeeId})
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: "0.8rem",
+                        color: "var(--text-muted)",
+                        marginBottom: "0.25rem",
+                      }}
+                    >
+                      Requested by {req.teamLeadName}
+                    </div>
+                    {req.reason && (
+                      <div
+                        style={{
+                          fontSize: "0.75rem",
+                          color: "var(--text-muted)",
+                        }}
+                      >
+                        Reason: {req.reason}
+                      </div>
+                    )}
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: "0.5rem",
+                    }}
+                  >
+                    <button
+                      className="btn-ghost-sm"
+                      style={{ color: "var(--green)" }}
+                      onClick={() =>
+                        handleApproveRemoval(req.id, req.employeeUid)
+                      }
+                      disabled={approvingRemoval[req.id]}
+                    >
+                      {approvingRemoval[req.id] ? "Approving…" : "✓ Approve"}
+                    </button>
+                    <button
+                      className="btn-ghost-sm"
+                      style={{ color: "var(--red)" }}
+                      onClick={() => handleRejectRemoval(req.id)}
+                      disabled={rejectingRemoval[req.id]}
+                    >
+                      {rejectingRemoval[req.id] ? "Rejecting…" : "✕ Reject"}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Create form */}
       {showForm && (
@@ -323,115 +496,91 @@ async function handleCreate(e) {
             <div className="form-group">
               <label>Full Name *</label>
               <input
-  name="displayName"
-  value={formData.displayName}
-  onChange={(e) => {
-    const value = e.target.value.replace(
-      /[^A-Za-z ]/g,
-      ""
-    );
+                name="displayName"
+                value={formData.displayName}
+                onChange={(e) => {
+                  const value = e.target.value.replace(/[^A-Za-z ]/g, "");
 
-    setFormData((p) => ({
-      ...p,
-      displayName: value,
-    }));
-  }}
-  required
-  placeholder="Rahul Kumar"
-  className={
-    fieldErrors.displayName
-      ? "input-error"
-      : ""
-  }
-/>
+                  setFormData((p) => ({
+                    ...p,
+                    displayName: value,
+                  }));
+                }}
+                required
+                placeholder="Rahul Kumar"
+                className={fieldErrors.displayName ? "input-error" : ""}
+              />
 
-{fieldErrors.displayName && (
-  <span className="form-error">
-    {fieldErrors.displayName}
-  </span>
-)}
+              {fieldErrors.displayName && (
+                <span className="form-error">{fieldErrors.displayName}</span>
+              )}
             </div>
-           <div className="form-group">
-  <label>Email *</label>
-
-  <input
-    name="email"
-    type="text"
-    value={formData.email}
-    onChange={(e) => {
-      setFormData((p) => ({
-        ...p,
-        email: e.target.value,
-      }));
-    }}
-    placeholder="abcd@gmail.com"
-  />
-</div>
-  
             <div className="form-group">
-  <label>
-    Password for new user *
-    (min 6 chars)
-  </label>
+              <label>Email *</label>
 
-  <div className="input-with-icon">
-    <input
-      name="password"
-      type={
-        showPassword
-          ? "text"
-          : "password"
-      }
-      value={formData.password}
-      onChange={handleChange}
-      required
-      minLength={6}
-      placeholder="New user's login password"
-      className={
-        fieldErrors.password
-          ? "input-error"
-          : ""
-      }
-    />
+              <input
+                name="email"
+                type="text"
+                value={formData.email}
+                onChange={(e) => {
+                  setFormData((p) => ({
+                    ...p,
+                    email: e.target.value,
+                  }));
+                }}
+                placeholder="abcd@gmail.com"
+              />
+            </div>
 
-    <button
-      type="button"
-      className="input-icon-btn"
-      onClick={() =>
-        setShowPassword((v) => !v)
-      }
-    >
-      {showPassword ? (
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          width="20"
-          height="20"
-          fill="currentColor"
-          viewBox="0 0 16 16"
-        >
-          <path d="M13.359 11.238C15.06 9.72 16 8 16 8s-3-5.5-8-5.5a7.028 7.028 0 0 0-2.79.588l.77.771A5.944 5.944 0 0 1 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13.134 13.134 0 0 1 14.828 8c-.058.087-.122.183-.195.288-.335.48-.83 1.12-1.465 1.755-.165.165-.337.328-.517.486l.708.709z" />
-          <path d="M3.35 5.47c-.18.16-.353.322-.518.487A13.134 13.134 0 0 0 1.172 8l.195.288c.335.48.83 1.12 1.465 1.755C4.121 11.332 5.881 12.5 8 12.5c.716 0 1.39-.133 2.02-.36l.77.772A7.029 7.029 0 0 1 8 13.5C3 13.5 0 8 0 8s.939-1.721 2.641-3.238l.708.709zm10.296 8.884-12-12 .708-.708 12 12-.708.708z" />
-        </svg>
-      ) : (
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 576 512"
-          width="20"
-          height="20"
-          fill="currentColor"
-        >
-          <path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32z" />
-        </svg>
-      )}
-    </button>
-  </div>
+            <div className="form-group">
+              <label>Password for new user * (min 6 chars)</label>
 
-  {fieldErrors.password && (
-    <span className="form-error">
-      {fieldErrors.password}
-    </span>
-  )}
-</div>
+              <div className="input-with-icon">
+                <input
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  value={formData.password}
+                  onChange={handleChange}
+                  required
+                  minLength={6}
+                  placeholder="New user's login password"
+                  className={fieldErrors.password ? "input-error" : ""}
+                />
+
+                <button
+                  type="button"
+                  className="input-icon-btn"
+                  onClick={() => setShowPassword((v) => !v)}
+                >
+                  {showPassword ? (
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="20"
+                      height="20"
+                      fill="currentColor"
+                      viewBox="0 0 16 16"
+                    >
+                      <path d="M13.359 11.238C15.06 9.72 16 8 16 8s-3-5.5-8-5.5a7.028 7.028 0 0 0-2.79.588l.77.771A5.944 5.944 0 0 1 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13.134 13.134 0 0 1 14.828 8c-.058.087-.122.183-.195.288-.335.48-.83 1.12-1.465 1.755-.165.165-.337.328-.517.486l.708.709z" />
+                      <path d="M3.35 5.47c-.18.16-.353.322-.518.487A13.134 13.134 0 0 0 1.172 8l.195.288c.335.48.83 1.12 1.465 1.755C4.121 11.332 5.881 12.5 8 12.5c.716 0 1.39-.133 2.02-.36l.77.772A7.029 7.029 0 0 1 8 13.5C3 13.5 0 8 0 8s.939-1.721 2.641-3.238l.708.709zm10.296 8.884-12-12 .708-.708 12 12-.708.708z" />
+                    </svg>
+                  ) : (
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 576 512"
+                      width="20"
+                      height="20"
+                      fill="currentColor"
+                    >
+                      <path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32z" />
+                    </svg>
+                  )}
+                </button>
+              </div>
+
+              {fieldErrors.password && (
+                <span className="form-error">{fieldErrors.password}</span>
+              )}
+            </div>
             <div className="form-group">
               <label>Employee ID (leave blank to auto-generate)</label>
               <input
@@ -451,7 +600,11 @@ async function handleCreate(e) {
             </div>
             <div className="form-group">
               <label>Employment Type *</label>
-              <select name="employmentType" value={formData.employmentType} onChange={handleChange}>
+              <select
+                name="employmentType"
+                value={formData.employmentType}
+                onChange={handleChange}
+              >
                 <option value="full-time">Full-Time</option>
                 <option value="intern">Intern (3 months)</option>
               </select>
@@ -463,7 +616,7 @@ async function handleCreate(e) {
                 value={formData.department}
                 onChange={handleChange}
               >
-                {DEPTS.map((d) => (
+                {activeDepts.map((d) => (
                   <option key={d}>{d}</option>
                 ))}
               </select>
@@ -506,73 +659,59 @@ async function handleCreate(e) {
                 Your (Admin) Password * — required to confirm account creation
               </label>
               <div className="input-with-icon">
-  <input
-    type={
-      showAdminPassword
-        ? "text"
-        : "password"
-    }
-    value={adminPassword}
-    onChange={(e) =>
-      setAdminPassword(
-        e.target.value
-      )
-    }
-    required
-    placeholder="Your login password"
-  />
+                <input
+                  type={showAdminPassword ? "text" : "password"}
+                  value={adminPassword}
+                  onChange={(e) => setAdminPassword(e.target.value)}
+                  required
+                  placeholder="Your login password"
+                />
 
-  <button
-    type="button"
-    className="input-icon-btn"
-    onClick={() =>
-      setShowAdminPassword(
-        (v) => !v
-      )
-    }
-  >
-    {
-  showAdminPassword ? (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      fill="none"
-      viewBox="0 0 24 24"
-      strokeWidth={1.5}
-      stroke="currentColor"
-      width="18"
-      height="18"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M3.98 8.223A10.477 10.477 0 0 0 1.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.451 10.451 0 0 1 12 4.5c4.756 0 8.773 3.162 10.065 7.498a10.522 10.522 0 0 1-4.293 5.774M6.228 6.228 3 3m3.228 3.228 3.65 3.65m7.894 7.894L21 21m-3.228-3.228-3.65-3.65m0 0a3 3 0 1 0-4.243-4.243m4.242 4.242L9.88 9.88"
-      />
-    </svg>
-  ) : (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      fill="none"
-      viewBox="0 0 24 24"
-      strokeWidth={1.5}
-      stroke="currentColor"
-      width="18"
-      height="18"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z"
-      />
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
-      />
-    </svg>
-  )
-}
-  </button>
-</div>
+                <button
+                  type="button"
+                  className="input-icon-btn"
+                  onClick={() => setShowAdminPassword((v) => !v)}
+                >
+                  {showAdminPassword ? (
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      strokeWidth={1.5}
+                      stroke="currentColor"
+                      width="18"
+                      height="18"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M3.98 8.223A10.477 10.477 0 0 0 1.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.451 10.451 0 0 1 12 4.5c4.756 0 8.773 3.162 10.065 7.498a10.522 10.522 0 0 1-4.293 5.774M6.228 6.228 3 3m3.228 3.228 3.65 3.65m7.894 7.894L21 21m-3.228-3.228-3.65-3.65m0 0a3 3 0 1 0-4.243-4.243m4.242 4.242L9.88 9.88"
+                      />
+                    </svg>
+                  ) : (
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      strokeWidth={1.5}
+                      stroke="currentColor"
+                      width="18"
+                      height="18"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z"
+                      />
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
+                      />
+                    </svg>
+                  )}
+                </button>
+              </div>
             </div>
             <div className="form-group form-group--full">
               <button type="submit" className="btn-primary" disabled={creating}>
@@ -651,7 +790,7 @@ async function handleCreate(e) {
                 value={editData.department}
                 onChange={handleEditChange}
               >
-                {DEPTS.map((d) => (
+                {activeDepts.map((d) => (
                   <option key={d}>{d}</option>
                 ))}
               </select>
@@ -708,7 +847,14 @@ async function handleCreate(e) {
               </select>
             </div>
             <div className="form-group">
-              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "1.5rem" }}>
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.5rem",
+                  marginTop: "1.5rem",
+                }}
+              >
                 <input
                   type="checkbox"
                   name="isActive"
@@ -719,43 +865,51 @@ async function handleCreate(e) {
                 Account Active
               </label>
             </div>
-            {editingUser?.employmentType === "intern" && editingUser?.internshipStatus !== "converted" && (
-              <div className="form-group form-group--full">
-                <button
-                  type="button"
-                  className="btn-success-sm"
-                  style={{ padding: "0.5rem 1rem", fontSize: "0.82rem" }}
-                  onClick={async () => {
-                    if (!window.confirm(`Convert ${editingUser.displayName} from Intern to Full-Time?`)) return;
-                    setUpdating(true);
-                    try {
-                      await updateDoc(doc(db, "users", editingUser.uid), {
-                        employmentType: "full-time",
-                        internshipStatus: "converted",
-                        leaveBalance: { casual: 12, sick: 12, annual: 21 },
-                        leaveEntitlement: { casual: 12, sick: 12, annual: 21 },
-                        updatedAt: serverTimestamp(),
-                      });
-                      setCreateOk(`✅ ${editingUser.displayName} converted to Full-Time!`);
-                      setShowEdit(false);
-                      setEditingUser(null);
-                    } catch (err) {
-                      setCreateErr(err.message);
-                    }
-                    setUpdating(false);
-                  }}
-                  disabled={updating}
-                >
-                  🚀 Convert to Full-Time
-                </button>
-              </div>
-            )}
+            {editingUser?.employmentType === "intern" &&
+              editingUser?.internshipStatus !== "converted" && (
+                <div className="form-group form-group--full">
+                  <button
+                    type="button"
+                    className="btn-success-sm"
+                    style={{ padding: "0.5rem 1rem", fontSize: "0.82rem" }}
+                    onClick={async () => {
+                      if (
+                        !window.confirm(
+                          `Convert ${editingUser.displayName} from Intern to Full-Time?`,
+                        )
+                      )
+                        return;
+                      setUpdating(true);
+                      try {
+                        await updateDoc(doc(db, "users", editingUser.uid), {
+                          employmentType: "full-time",
+                          internshipStatus: "converted",
+                          leaveBalance: { casual: 12, sick: 12, annual: 21 },
+                          leaveEntitlement: {
+                            casual: 12,
+                            sick: 12,
+                            annual: 21,
+                          },
+                          updatedAt: serverTimestamp(),
+                        });
+                        setCreateOk(
+                          `✅ ${editingUser.displayName} converted to Full-Time!`,
+                        );
+                        setShowEdit(false);
+                        setEditingUser(null);
+                      } catch (err) {
+                        setCreateErr(err.message);
+                      }
+                      setUpdating(false);
+                    }}
+                    disabled={updating}
+                  >
+                    🚀 Convert to Full-Time
+                  </button>
+                </div>
+              )}
             <div className="form-group form-group--full">
-              <button
-                type="submit"
-                className="btn-primary"
-                disabled={updating}
-              >
+              <button type="submit" className="btn-primary" disabled={updating}>
                 {updating ? "Saving changes…" : "Save Changes"}
               </button>
             </div>
@@ -820,13 +974,23 @@ async function handleCreate(e) {
                         {u.displayName?.slice(0, 2).toUpperCase()}
                       </div>
                       <div>
-                        <div style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "0.375rem",
+                          }}
+                        >
                           {u.displayName}
                           {u.employmentType === "intern" && (
                             <span className="intern-badge">
                               {(() => {
-                                const end = u.internshipEndDate ? new Date(u.internshipEndDate) : null;
-                                const days = end ? Math.ceil((end - new Date()) / 86400000) : 0;
+                                const end = u.internshipEndDate
+                                  ? new Date(u.internshipEndDate)
+                                  : null;
+                                const days = end
+                                  ? Math.ceil((end - new Date()) / 86400000)
+                                  : 0;
                                 if (days <= 0) return "Completed";
                                 if (days <= 30) return `${days}d left`;
                                 const m = Math.floor(days / 30);

@@ -8,14 +8,17 @@
 //   5. Meet link expires after meeting time passes
 // ============================================================
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useAuth } from "../../context/AuthContext";
 
+import { useMeeting } from "../../context/MeetingContext";
+import { useDepartments } from "../../hooks/useFirestore";
 import {
-  useAllMeetings,
-  joinMeeting,
-  leaveMeeting,
-} from "../../hooks/useFirestore";
+  getTodayStr,
+  getTodaysMeetings,
+  getMeetingState,
+  isEmployeeVisible,
+} from "../../utils/meetings";
 
 import {
   collection,
@@ -44,17 +47,6 @@ const DAY_LABELS = [
 // ─────────────────────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────────────────────
-function getTodayStr() {
-  const d = new Date();
-
-  return `${d.getFullYear()}-${String(
-    d.getMonth() + 1
-  ).padStart(2, "0")}-${String(d.getDate()).padStart(
-    2,
-    "0"
-  )}`;
-}
-
 function getAllowedDays(recurrenceType, customDays) {
   if (recurrenceType === "mon-fri")
     return [1, 2, 3, 4, 5];
@@ -100,28 +92,6 @@ function getDatesBetween(
   return dates;
 }
 
-function isMeetingExpired(date, time) {
-  if (!date || !time) return false;
-
-  return new Date(`${date}T${time}`) < new Date();
-}
-
-// Join activates 10 mins before
-function canJoinMeeting(date, startTime) {
-  if (!date || !startTime) return false;
-
-  const now = new Date();
-
-  const meetingStart = new Date(
-    `${date}T${startTime}`
-  );
-
-  const activationTime = new Date(
-    meetingStart.getTime() - 10 * 60 * 1000
-  );
-
-  return now >= activationTime;
-}
 
 // ─────────────────────────────────────────────────────────────
 // AdminMeetings Component
@@ -129,10 +99,15 @@ function canJoinMeeting(date, startTime) {
 export function AdminMeetings() {
   const { userProfile } = useAuth();
 
-  const { data: meetings, loading } =
-    useAllMeetings();
+  const { allTodayMeetings, todayMeetingsLoading, joinMeeting, leaveMeeting } =
+    useMeeting();
 
   const today = getTodayStr();
+
+  const { departments } = useDepartments();
+  const activeDepts = departments && departments.length > 0
+    ? departments.filter((d) => d.active).map((d) => d.name)
+    : ["Engineering", "Design", "QA", "HR", "Finance", "Operations", "Administration"];
 
   const [form, setForm] = useState({
     title: "",
@@ -152,8 +127,14 @@ export function AdminMeetings() {
 
   const [joining, setJoining] = useState({});
 
-  const [listTab, setListTab] =
-    useState("upcoming");
+  const [listTab, setListTab] = useState("today");
+
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    const timer = setInterval(() => setTick((t) => t + 1), 10000);
+    return () => clearInterval(timer);
+  }, []);
 
   // ─────────────────────────────────────────────────────────
   // Form Handlers
@@ -357,8 +338,8 @@ export function AdminMeetings() {
 
     try {
       await joinMeeting(
-        userProfile.uid,
-        meeting.id
+        meeting.id,
+        userProfile.uid
       );
 
       if (meeting.meetLink) {
@@ -369,7 +350,7 @@ export function AdminMeetings() {
         );
       }
     } catch (err) {
-      console.error(err);
+      console.error("[AdminMeetings] join error:", err);
     }
 
     setJoining((p) => ({
@@ -391,19 +372,21 @@ export function AdminMeetings() {
     userProfile?.inMeeting &&
     userProfile?.currentMeetingId === id;
 
-  // Split meetings
-  const upcomingMeetings = meetings.filter(
-    (m) => !isMeetingExpired(m.date, m.time)
+  // Categories
+  const todayActive = getTodaysMeetings(allTodayMeetings, userProfile);
+  const completedToday = (allTodayMeetings || []).filter(
+    (m) => isEmployeeVisible(m, userProfile) && getMeetingState(m, userProfile) === "COMPLETED"
   );
-
-  const completedMeetings = meetings.filter((m) =>
-    isMeetingExpired(m.date, m.time)
+  const missedToday = (allTodayMeetings || []).filter(
+    (m) => isEmployeeVisible(m, userProfile) && getMeetingState(m, userProfile) === "MISSED"
   );
 
   const displayedMeetings =
-    listTab === "upcoming"
-      ? upcomingMeetings
-      : completedMeetings;
+    listTab === "today"
+      ? todayActive
+      : listTab === "completed"
+      ? completedToday
+      : missedToday;
 
   // ─────────────────────────────────────────────────────────
   // UI
@@ -656,21 +639,11 @@ export function AdminMeetings() {
                   Team Leads Only
                 </option>
 
-                <option value="Engineering">
-                  Engineering
-                </option>
-
-                <option value="Design">
-                  Design
-                </option>
-
-                <option value="QA">
-                  QA
-                </option>
-
-                <option value="HR">
-                  HR
-                </option>
+                {activeDepts.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -706,76 +679,62 @@ export function AdminMeetings() {
               Meetings
             </h3>
 
-            <div className="meetings-tab-toggle">
+            <div className="meetings-tab-toggle" style={{ display: "flex", gap: "0.5rem" }}>
               <button
                 className={`meetings-tab-btn ${
-                  listTab === "upcoming"
-                    ? "meetings-tab-btn--active"
-                    : ""
+                  listTab === "today" ? "meetings-tab-btn--active" : ""
                 }`}
-                onClick={() =>
-                  setListTab("upcoming")
-                }
+                onClick={() => setListTab("today")}
               >
-                Upcoming (
-                {upcomingMeetings.length})
+                Today's Meetings ({todayActive.length})
               </button>
 
               <button
                 className={`meetings-tab-btn ${
-                  listTab === "completed"
-                    ? "meetings-tab-btn--active"
-                    : ""
+                  listTab === "completed" ? "meetings-tab-btn--active" : ""
                 }`}
-                onClick={() =>
-                  setListTab("completed")
-                }
+                onClick={() => setListTab("completed")}
               >
-                Completed (
-                {completedMeetings.length})
+                Completed ({completedToday.length})
+              </button>
+
+              <button
+                className={`meetings-tab-btn ${
+                  listTab === "missed" ? "meetings-tab-btn--active" : ""
+                }`}
+                onClick={() => setListTab("missed")}
+              >
+                Missed ({missedToday.length})
               </button>
             </div>
           </div>
 
-          {loading ? (
+          {todayMeetingsLoading ? (
             <div className="card-loading">
               Loading...
             </div>
           ) : displayedMeetings.length === 0 ? (
             <div className="card-empty">
-              {listTab === "upcoming"
-                ? "No upcoming meetings."
-                : "No completed meetings yet."}
+              {listTab === "today"
+                ? "No active meetings scheduled for today."
+                : listTab === "completed"
+                ? "No completed meetings today."
+                : "No missed meetings today."}
             </div>
           ) : (
             <div className="meetings-full-list">
               {displayedMeetings.map((m) => {
-                const expired =
-                  isMeetingExpired(
-                    m.date,
-                    m.time
-                  );
-
-                const canJoin =
-                  canJoinMeeting(
-                    m.date,
-                    m.time
-                  );
+                const state = getMeetingState(m, userProfile);
+                const inThis = isInThisMeeting(m.id);
 
                 return (
                   <div
                     key={m.id}
-                    className={`meeting-card ${
-                      isInThisMeeting(
-                        m.id
-                      )
-                        ? "meeting-card--active"
-                        : ""
-                    } ${
-                      expired
-                        ? "meeting-card--expired"
-                        : ""
-                    }`}
+                    className={[
+                      "meeting-card",
+                      inThis ? "meeting-card--active" : "",
+                      (state === "COMPLETED" || state === "MISSED") ? "meeting-card--expired" : "",
+                    ].join(" ")}
                   >
                     <div className="meeting-card-header">
                       <span className="meeting-card-title">
@@ -790,9 +749,21 @@ export function AdminMeetings() {
                             "center",
                         }}
                       >
-                        {expired && (
+                        {state === "COMPLETED" ? (
                           <span className="status-pill status-pill--gray">
                             Completed
+                          </span>
+                        ) : state === "MISSED" ? (
+                          <span className="status-pill status-pill--red" style={{ backgroundColor: "#ef4444", color: "#fff" }}>
+                            Missed
+                          </span>
+                        ) : state === "LIVE" ? (
+                          <span className="status-pill status-pill--green">
+                            Live
+                          </span>
+                        ) : (
+                          <span className="status-pill status-pill--orange" style={{ backgroundColor: "#f97316", color: "#fff" }}>
+                            Upcoming
                           </span>
                         )}
 
@@ -804,77 +775,77 @@ export function AdminMeetings() {
 
                     <div className="meeting-card-meta">
                       <span
-  style={{
-    display: "flex",
-    alignItems: "center",
-    gap: "6px",
-    flexWrap: "wrap",
-  }}
->
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    fill="none"
-    viewBox="0 0 24 24"
-    strokeWidth={1.5}
-    stroke="currentColor"
-    width="14"
-    height="14"
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5"
-    />
-  </svg>
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          strokeWidth={1.5}
+                          stroke="currentColor"
+                          width="14"
+                          height="14"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5"
+                          />
+                        </svg>
 
-  {m.date}
+                        {m.date}
 
-  <span>·</span>
+                        <span>·</span>
 
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    fill="none"
-    viewBox="0 0 24 24"
-    strokeWidth={1.5}
-    stroke="currentColor"
-    width="14"
-    height="14"
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
-    />
-  </svg>
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          strokeWidth={1.5}
+                          stroke="currentColor"
+                          width="14"
+                          height="14"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
+                          />
+                        </svg>
 
-  {m.time}
-</span>
+                        {m.time}
+                      </span>
 
                       <span
-  style={{
-    display: "flex",
-    alignItems: "center",
-    gap: "6px",
-  }}
->
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    fill="none"
-    viewBox="0 0 24 24"
-    strokeWidth={1.5}
-    stroke="currentColor"
-    width="14"
-    height="14"
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z"
-    />
-  </svg>
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "6px",
+                        }}
+                      >
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          strokeWidth={1.5}
+                          stroke="currentColor"
+                          width="14"
+                          height="14"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z"
+                          />
+                        </svg>
 
-  {m.scheduledByName}
-</span>
+                        {m.scheduledByName}
+                      </span>
                     </div>
 
                     {m.agenda && (
@@ -884,26 +855,20 @@ export function AdminMeetings() {
                     )}
 
                     <div className="meeting-card-actions">
-                      {expired ? (
+                      {(state === "COMPLETED" || state === "MISSED") ? (
                         <span className="meeting-link-expired">
-                          🔒 Meeting link
-                          expired
+                          🔒 Meeting link expired
                         </span>
-                      ) : isInThisMeeting(
-                          m.id
-                        ) ? (
+                      ) : inThis ? (
                         <div className="meeting-active-row">
                           <span className="meeting-active-indicator">
                             <span className="meeting-active-pulse" />
-                            You're in this
-                            meeting
+                            You're in this meeting
                           </span>
 
                           <button
                             className="btn-leave-meeting"
-                            onClick={
-                              handleLeave
-                            }
+                            onClick={handleLeave}
                           >
                             Leave Meeting
                           </button>
@@ -912,30 +877,23 @@ export function AdminMeetings() {
                         m.meetLink && (
                           <button
                             className="btn-join-meeting"
-                            onClick={() =>
-                              handleJoin(m)
-                            }
+                            onClick={() => handleJoin(m)}
                             disabled={
-                              joining[
-                                m.id
-                              ] ||
+                              joining[m.id] ||
                               userProfile?.inMeeting ||
-                              !canJoin
+                              state !== "LIVE"
                             }
                             title={
-                              !canJoin
+                              state !== "LIVE"
                                 ? "Meeting link activates 10 minutes before start time"
-                                : userProfile?.inMeeting &&
-                                  !isInThisMeeting(
-                                    m.id
-                                  )
+                                : userProfile?.inMeeting && !inThis
                                 ? "You're already in another meeting"
                                 : ""
                             }
                           >
                             {joining[m.id]
                               ? "Joining…"
-                              : canJoin
+                              : state === "LIVE"
                               ? "Join Meeting →"
                               : "Available 10 mins before"}
                           </button>

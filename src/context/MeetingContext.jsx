@@ -1,4 +1,9 @@
 // src/context/MeetingContext.jsx
+// Fixed: was ordering by "startTime" (field doesn't exist — meetings use "time").
+// Now uses useTodayMeetings from useFirestore which correctly:
+//   • fetches only today's date
+//   • orders by "time" (the real field)
+//   • auto-expires meetings via 60s tick without refresh
 
 import React, {
   createContext,
@@ -23,6 +28,7 @@ import {
   serverTimestamp,
 } from "firebase/firestore";
 import { db } from "../firebase/config";
+import { useTodayMeetings, calculateEndTime, getTodayStr } from "../hooks/useFirestore";
 
 // ── Context ────────────────────────────────────
 const MeetingContext = createContext(null);
@@ -35,178 +41,27 @@ export function useMeeting() {
 
 // ── Provider ───────────────────────────────────
 export function MeetingProvider({ children }) {
-  // Today's meetings - realtime for dashboards
-  const [todayMeetings, setTodayMeetings] = useState([]);
-  const [todayMeetingsLoading, setTodayMeetingsLoading] = useState(true);
+  // ── Today's meetings — uses the corrected hook ──
+  // activeMeetings = not yet expired; allTodayMeetings = incl. expired
+  const {
+    data: activeMeetings,
+    allTodayMeetings,
+    loading: todayMeetingsLoading,
+  } = useTodayMeetings();
 
-  // Upcoming meetings - realtime for notifications
-  const [upcomingMeetings, setUpcomingMeetings] = useState([]);
-  const [upcomingLoading, setUpcomingLoading] = useState(true);
+  // Keep legacy names for components that use them
+  const todayMeetings = activeMeetings;
+  const upcomingMeetings = activeMeetings;
 
-  // All meetings - paginated for admin/lead views
+  // ── All meetings — paginated, for admin/lead scheduling pages ──
   const [allMeetings, setAllMeetings] = useState([]);
   const [allMeetingsLoading, setAllMeetingsLoading] = useState(false);
   const [allMeetingsHasMore, setAllMeetingsHasMore] = useState(true);
   const [allMeetingsLastDoc, setAllMeetingsLastDoc] = useState(null);
 
-  // User meetings - for employees
+  // ── User-specific meetings (participant filter) ──
   const [userMeetings, setUserMeetings] = useState([]);
   const [userMeetingsLoading, setUserMeetingsLoading] = useState(true);
-
-  // ── Helper functions ─────────────────────────
-  const getTodayStr = () => {
-    const today = new Date();
-    return today.toISOString().split("T")[0];
-  };
-
-  // ── Optimistic update functions ─────────────────────────
-  const optimisticJoinMeeting = useCallback(async (meetingId, userId) => {
-    // Optimistically add user to attendees
-    setTodayMeetings((prev) =>
-      prev.map((meeting) => {
-        if (meeting.id === meetingId) {
-          return {
-            ...meeting,
-            attendees: [...(meeting.attendees || []), userId],
-            updatedAt: serverTimestamp(),
-          };
-        }
-        return meeting;
-      }),
-    );
-
-    setUpcomingMeetings((prev) =>
-      prev.map((meeting) => {
-        if (meeting.id === meetingId) {
-          return {
-            ...meeting,
-            attendees: [...(meeting.attendees || []), userId],
-            updatedAt: serverTimestamp(),
-          };
-        }
-        return meeting;
-      }),
-    );
-
-    try {
-      await updateDoc(doc(db, "meetings", meetingId), {
-        attendees: arrayUnion(userId),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      // Rollback
-      setTodayMeetings((prev) =>
-        prev.map((meeting) => {
-          if (meeting.id === meetingId) {
-            return {
-              ...meeting,
-              attendees: (meeting.attendees || []).filter(
-                (id) => id !== userId,
-              ),
-            };
-          }
-          return meeting;
-        }),
-      );
-
-      setUpcomingMeetings((prev) =>
-        prev.map((meeting) => {
-          if (meeting.id === meetingId) {
-            return {
-              ...meeting,
-              attendees: (meeting.attendees || []).filter(
-                (id) => id !== userId,
-              ),
-            };
-          }
-          return meeting;
-        }),
-      );
-      throw error;
-    }
-  }, []);
-
-  const optimisticLeaveMeeting = useCallback(async (meetingId, userId) => {
-    // Optimistically remove user from attendees
-    setTodayMeetings((prev) =>
-      prev.map((meeting) => {
-        if (meeting.id === meetingId) {
-          return {
-            ...meeting,
-            attendees: (meeting.attendees || []).filter((id) => id !== userId),
-            updatedAt: serverTimestamp(),
-          };
-        }
-        return meeting;
-      }),
-    );
-
-    setUpcomingMeetings((prev) =>
-      prev.map((meeting) => {
-        if (meeting.id === meetingId) {
-          return {
-            ...meeting,
-            attendees: (meeting.attendees || []).filter((id) => id !== userId),
-            updatedAt: serverTimestamp(),
-          };
-        }
-        return meeting;
-      }),
-    );
-
-    try {
-      await updateDoc(doc(db, "meetings", meetingId), {
-        attendees: arrayRemove(userId),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      // Rollback
-      setTodayMeetings((prev) =>
-        prev.map((meeting) => {
-          if (meeting.id === meetingId) {
-            return {
-              ...meeting,
-              attendees: [...(meeting.attendees || []), userId],
-            };
-          }
-          return meeting;
-        }),
-      );
-
-      setUpcomingMeetings((prev) =>
-        prev.map((meeting) => {
-          if (meeting.id === meetingId) {
-            return {
-              ...meeting,
-              attendees: [...(meeting.attendees || []), userId],
-            };
-          }
-          return meeting;
-        }),
-      );
-      throw error;
-    }
-  }, []);
-
-  // ── Today's meetings listener (single realtime subscription) ──
-  useEffect(() => {
-    const today = getTodayStr();
-    const q = query(
-      collection(db, "meetings"),
-      where("date", "==", today),
-      orderBy("startTime", "asc"),
-    );
-
-    const unsub = onSnapshot(q, (snap) => {
-      const data = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setTodayMeetings(data);
-      setUpcomingMeetings(data); // Same data for both
-      setTodayMeetingsLoading(false);
-      setUpcomingLoading(false);
-    });
-
-    return unsub;
-  }, []);
 
   // ── Load all meetings (paginated, one-time fetch) ──
   const loadAllMeetings = useCallback(
@@ -216,16 +71,13 @@ export function MeetingProvider({ children }) {
         setAllMeetingsLastDoc(null);
         setAllMeetingsHasMore(true);
       }
-
       setAllMeetingsLoading(true);
 
       let q = query(
         collection(db, "meetings"),
         orderBy("date", "desc"),
-        orderBy("startTime", "desc"),
-        limit(20), // Load 20 at a time
+        limit(20),
       );
-
       if (!reset && allMeetingsLastDoc) {
         q = query(q, startAfter(allMeetingsLastDoc));
       }
@@ -233,13 +85,18 @@ export function MeetingProvider({ children }) {
       try {
         const snap = await getDocs(q);
         const data = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        // Client-side sub-sorting by time desc for consistent display
+        data.sort((a, b) => {
+          const c = (b.date || "").localeCompare(a.date || "");
+          if (c !== 0) return c;
+          return (b.time || "").localeCompare(a.time || "");
+        });
 
         if (reset) {
           setAllMeetings(data);
         } else {
           setAllMeetings((prev) => [...prev, ...data]);
         }
-
         setAllMeetingsLastDoc(snap.docs[snap.docs.length - 1] || null);
         setAllMeetingsHasMore(snap.docs.length === 20);
       } catch (error) {
@@ -251,57 +108,116 @@ export function MeetingProvider({ children }) {
     [allMeetingsLastDoc],
   );
 
-  // ── User meetings listener ──
+  // ── User meetings — today only, for participants ──
   const subscribeToUserMeetings = useCallback((userId) => {
     if (!userId) {
       setUserMeetings([]);
       setUserMeetingsLoading(false);
       return () => {};
     }
-
     setUserMeetingsLoading(true);
     const today = getTodayStr();
 
+    // Query simple where filter to completely avoid composite index failed-precondition errors
     const q = query(
       collection(db, "meetings"),
-      where("participants", "array-contains", userId),
-      where("date", "==", today),
-      orderBy("date", "asc"),
-      orderBy("startTime", "asc"),
+      where("date", "==", today)
     );
 
     const unsub = onSnapshot(q, (snap) => {
-      const data = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const now = new Date();
+      const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      docs.sort((a, b) => (a.time || "").localeCompare(b.time || ""));
+
+      const data = docs
+        .map((m) => {
+          const endTimeStr =
+            m.endTime ||
+            (m.duration && m.time ? calculateEndTime(m.time, m.duration) : m.time);
+          return { ...m, _endTimeStr: endTimeStr };
+        })
+        // Filter in memory for user participation/audience visibility
+        .filter((m) => {
+          // If in participants list
+          if (m.participants && Array.isArray(m.participants) && m.participants.includes(userId)) {
+            return true;
+          }
+          // If scheduled by user
+          if (m.scheduledBy === userId) return true;
+          // If audience is all
+          const aud = (m.audience || "").toLowerCase();
+          if (aud === "all") return true;
+          
+          return false;
+        })
+        // Only show not-yet-expired for user
+        .filter((m) =>
+          m.date && m._endTimeStr
+            ? new Date(`${m.date}T${m._endTimeStr}`) > now
+            : true,
+        );
       setUserMeetings(data);
+      setUserMeetingsLoading(false);
+    }, (err) => {
+      console.error("[subscribeToUserMeetings]", err);
       setUserMeetingsLoading(false);
     });
 
     return unsub;
   }, []);
 
+  // ── Optimistic join ──
+  const optimisticJoinMeeting = useCallback(async (meetingId, userId) => {
+    try {
+      await updateDoc(doc(db, "meetings", meetingId), {
+        attendees: arrayUnion(userId),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      console.error("joinMeeting error:", error);
+      throw error;
+    }
+  }, []);
+
+  // ── Optimistic leave ──
+  const optimisticLeaveMeeting = useCallback(async (meetingId, userId) => {
+    try {
+      await updateDoc(doc(db, "meetings", meetingId), {
+        attendees: arrayRemove(userId),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      console.error("leaveMeeting error:", error);
+      throw error;
+    }
+  }, []);
+
   // ── Context value ────────────────────────────
   const value = React.useMemo(
     () => ({
-      // Today's meetings (realtime)
+      // Today's active (not-yet-expired) meetings — primary dashboard source
       todayMeetings,
       todayMeetingsLoading,
 
-      // Upcoming meetings (realtime)
+      // Alias for backward compat
       upcomingMeetings,
-      upcomingLoading,
+      upcomingLoading: todayMeetingsLoading,
 
-      // All meetings (paginated)
+      // All today's meetings incl. expired (for meeting detail pages)
+      allTodayMeetings,
+
+      // All meetings — paginated
       allMeetings,
       allMeetingsLoading,
       allMeetingsHasMore,
       loadAllMeetings,
 
-      // User meetings (realtime when subscribed)
+      // User (participant) meetings
       userMeetings,
       userMeetingsLoading,
       subscribeToUserMeetings,
 
-      // Optimistic write operations
+      // Write operations
       joinMeeting: optimisticJoinMeeting,
       leaveMeeting: optimisticLeaveMeeting,
     }),
@@ -309,7 +225,7 @@ export function MeetingProvider({ children }) {
       todayMeetings,
       todayMeetingsLoading,
       upcomingMeetings,
-      upcomingLoading,
+      allTodayMeetings,
       allMeetings,
       allMeetingsLoading,
       allMeetingsHasMore,

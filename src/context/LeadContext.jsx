@@ -11,7 +11,7 @@ import {
   useTeamTasks,
   useTeamLeaves,
   useAnnouncements,
-  useUpcomingMeetings,
+  useTodayMeetings,
   useTeamTodayAttendance,
   getTodayStr,
 } from "../hooks/useFirestore";
@@ -50,20 +50,10 @@ export function LeadProvider({ children }) {
   // ── Announcements (realtime) ─────────────────────────────────
   const announcementsData = useAnnouncements("all");
 
-  // ── Upcoming meetings (shared hook, no duplicate) ────────────
-  const meetingsData = useUpcomingMeetings();
+  // ── Today's meetings (shared hook, no duplicate) ────────────
+  const meetingsData = useTodayMeetings();
+  const todayMeetings = meetingsData.data; // already filtered: today + not expired
   const todayStr = getTodayStr();
-  const todayMeetings = useMemo(
-    () =>
-      meetingsData.data
-        .filter(
-          (m) =>
-            m.date === todayStr &&
-            new Date(`${m.date}T${m.endTime || m.time}`) >= new Date(),
-        )
-        .sort((a, b) => a.time.localeCompare(b.time)),
-    [meetingsData.data, todayStr],
-  );
 
   // ── Pending leave requests (pending_lead) from LeaveContext ──
   const {

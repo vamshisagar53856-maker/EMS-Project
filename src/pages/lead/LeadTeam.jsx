@@ -1,24 +1,13 @@
 // src/pages/lead/LeadTeam.jsx
-// Team Lead can VIEW their team and REMOVE a member (unassign from team).
-// Adding members is an ADMIN-ONLY operation — that form has been removed.
-// When a member is removed, their open tasks and pending leave requests
-// for this team are also cleaned up to prevent orphan data.
+// Team Lead can VIEW their team and REQUEST removal of a member.
+// Actual removal requires Admin approval (creates teamRemovalRequests).
+// This prevents unilateral team modifications and ensures audit trail.
 
 import React, { useState } from "react";
 import { useLeadData } from "../../context/LeadContext";
 import { LEAD_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
-import {
-  doc,
-  updateDoc,
-  writeBatch,
-  collection,
-  query,
-  where,
-  getDocs,
-  serverTimestamp,
-} from "firebase/firestore";
-import { db } from "../../firebase/config";
+import { createRemovalRequest } from "../../hooks/useFirestoreExtensions";
 import { useAuth } from "../../context/AuthContext";
 
 export default function LeadTeam() {
@@ -30,7 +19,7 @@ export default function LeadTeam() {
   async function handleRemove(member) {
     if (
       !window.confirm(
-        `Remove ${member.displayName} from your team?\n\nThis will also unassign their open tasks and cancel pending leave requests.`,
+        `Request removal of ${member.displayName} from your team?\n\nThis will send a removal request to Admin for approval.`,
       )
     )
       return;
@@ -39,55 +28,24 @@ export default function LeadTeam() {
     setMsg("");
 
     try {
-      const batch = writeBatch(db);
-
-      // 1. Unassign user from team
-      batch.update(doc(db, "users", member.uid), {
-        teamId: null,
-        teamLeadId: null,
-        managerId: null,
-        updatedAt: serverTimestamp(),
+      // Create a removal request instead of direct deletion
+      await createRemovalRequest({
+        employeeId: member.employeeId,
+        employeeUid: member.uid,
+        employeeName: member.displayName,
+        teamLeadId: userProfile.uid,
+        teamLeadName: userProfile.displayName,
+        reason: "",
       });
 
-      // 2. Cancel their pending leave requests for this team
-      const leaveSnap = await getDocs(
-        query(
-          collection(db, "leaveRequests"),
-          where("userId", "==", member.uid),
-          where("status", "in", ["pending_lead", "pending_admin"]),
-        ),
+      setMsg(
+        `✅ Removal request for ${member.displayName} sent to Admin. Awaiting approval.`,
       );
-      leaveSnap.forEach((d) => {
-        batch.update(d.ref, {
-          status: "rejected",
-          rejectedBy: userProfile.uid,
-          rejectedAt: serverTimestamp(),
-          rejectedReason: "Employee transferred/removed from team",
-          updatedAt: serverTimestamp(),
-        });
-      });
-
-      // 3. Unassign open tasks (set assignedTo null so they don't become orphans)
-      const taskSnap = await getDocs(
-        query(
-          collection(db, "tasks"),
-          where("assignedTo", "==", member.uid),
-          where("status", "in", ["pending", "in_progress"]),
-        ),
-      );
-      taskSnap.forEach((d) => {
-        batch.update(d.ref, {
-          assignedTo: null,
-          assignedToName: `[Removed] ${member.displayName}`,
-          updatedAt: serverTimestamp(),
-        });
-      });
-
-      await batch.commit();
-      setMsg(`✅ ${member.displayName} removed from your team.`);
+      // Auto-clear message after 4 seconds
+      setTimeout(() => setMsg(""), 4000);
     } catch (err) {
-      console.error("[LeadTeam] remove error:", err);
-      setMsg(`❌ Failed to remove member: ${err.message}`);
+      console.error("[LeadTeam] removal request error:", err);
+      setMsg(`❌ Failed to send removal request: ${err.message}`);
     }
 
     setRemoving((p) => ({ ...p, [member.uid]: false }));
@@ -120,7 +78,8 @@ export default function LeadTeam() {
         <div className="card-loading">Loading team…</div>
       ) : members.length === 0 ? (
         <div className="card-empty" style={{ marginTop: "2rem" }}>
-          No team members yet. Contact your Admin to assign employees to your team.
+          No team members yet. Contact your Admin to assign employees to your
+          team.
         </div>
       ) : (
         <div className="data-table-wrap">
@@ -178,7 +137,9 @@ export default function LeadTeam() {
                       className="btn-ghost-sm"
                       onClick={() => handleRemove(m)}
                       disabled={!!removing[m.uid]}
-                      style={{ cursor: removing[m.uid] ? "not-allowed" : "pointer" }}
+                      style={{
+                        cursor: removing[m.uid] ? "not-allowed" : "pointer",
+                      }}
                     >
                       {removing[m.uid] ? "Removing…" : "Remove"}
                     </button>
