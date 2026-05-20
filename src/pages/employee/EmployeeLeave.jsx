@@ -39,33 +39,68 @@ export default function EmployeeLeave() {
   }
 
   async function handleSubmit(e) {
-    e.preventDefault();
-    setMsg("");
+  e.preventDefault();
+  setMsg("");
 
-    // Client-side past-date guard
-    if (form.fromDate < today) {
-      setMsg("❌ Leave start date cannot be in the past.");
-      return;
-    }
-    if (form.toDate < form.fromDate) {
-      setMsg("❌ End date must be on or after the start date.");
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const handoverUser = myTeam.find(u => u.uid === form.handoverTo);
-      await submitLeaveRequest(userProfile, {
-        ...form,
-        handoverToName: handoverUser?.displayName || "",
-      });
-      setMsg("✅ Leave request submitted!");
-      setForm({ leaveType: "casual", fromDate: "", toDate: "", reason: "", handoverTo: "" });
-    } catch (err) {
-      setMsg("❌ " + err.message);
-    }
-    setSaving(false);
+  // Client-side past-date guard
+  if (form.fromDate < today) {
+    setMsg("❌ Leave start date cannot be in the past.");
+    return;
   }
+
+  if (form.toDate < form.fromDate) {
+    setMsg("❌ End date must be on or after the start date.");
+    return;
+  }
+
+  // ✅ Calculate requested leave days
+  const from = new Date(form.fromDate);
+  const to = new Date(form.toDate);
+
+  const totalDays =
+    Math.ceil((to - from) / (1000 * 60 * 60 * 24)) + 1;
+
+  // ✅ Current leave balance
+  const currentBalance = bal[form.leaveType] || 0;
+
+  // ✅ Prevent negative leave balance
+  if (totalDays > currentBalance) {
+    setMsg(
+      `❌ Leave not applicable. Only ${currentBalance} ${form.leaveType} leave(s) remaining.`
+    );
+    return;
+  }
+
+  setSaving(true);
+
+  try {
+    const handoverUser = myTeam.find(
+      u => u.uid === form.handoverTo
+    );
+
+    await submitLeaveRequest(userProfile, {
+      ...form,
+      totalDays,
+      handoverToName:
+        handoverUser?.displayName || "",
+    });
+
+    setMsg("✅ Leave request submitted!");
+
+    setForm({
+      leaveType: "casual",
+      fromDate: "",
+      toDate: "",
+      reason: "",
+      handoverTo: "",
+    });
+
+  } catch (err) {
+    setMsg("❌ " + err.message);
+  }
+
+  setSaving(false);
+}
 
   const bal = userProfile?.leaveBalance    || {};
   const ent = userProfile?.leaveEntitlement || {};
@@ -85,7 +120,9 @@ export default function EmployeeLeave() {
         ].map(({ type, label, color }) => (
           <div key={type} className={`leave-balance-card leave-balance-card--${color}`}>
             <span className="lbc-label">{label}</span>
-            <span className="lbc-balance">{bal[type] ?? "—"}</span>
+            <span className="lbc-balance">
+  {Math.max(0, bal[type] ?? 0)}
+</span>
             <span className="lbc-sub">
               {(ent[type] || 0) - (bal[type] || 0)} used of {ent[type] || 0}
             </span>
