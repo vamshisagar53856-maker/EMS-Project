@@ -57,6 +57,8 @@ export default function AdminEmployees() {
     employeeId: "",
     teamId: "",
     employmentType: "full-time",
+    joiningDate: "",
+    internshipDuration: "3",
   });
 
   const [editData, setEditData] = useState({
@@ -69,6 +71,8 @@ export default function AdminEmployees() {
     teamId: "",
     shiftId: "",
     employmentType: "full-time",
+    joiningDate: "",
+    internshipDuration: "3",
     isActive: true,
   });
 
@@ -95,13 +99,18 @@ export default function AdminEmployees() {
       u.email.toLowerCase().includes(searchQ.toLowerCase()) ||
       (u.employeeId || "").toLowerCase().includes(searchQ.toLowerCase());
     const matchRole = filterRole === "all" || u.role === filterRole;
-    // Intern filter
+    // Employment type filter
     let matchIntern = true;
-    if (filterIntern === "intern") matchIntern = u.employmentType === "intern";
+    const isInternEmp = (type) => type === "paid-intern" || type === "unpaid-intern" || type === "intern";
+    if (filterIntern === "intern") matchIntern = isInternEmp(u.employmentType);
     else if (filterIntern === "full-time")
-      matchIntern = u.employmentType !== "intern";
+      matchIntern = !isInternEmp(u.employmentType);
+    else if (filterIntern === "paid-intern")
+      matchIntern = u.employmentType === "paid-intern" || u.employmentType === "intern";
+    else if (filterIntern === "unpaid-intern")
+      matchIntern = u.employmentType === "unpaid-intern";
     else if (filterIntern === "completing") {
-      if (u.employmentType !== "intern" || !u.internshipEndDate) {
+      if (!isInternEmp(u.employmentType) || !u.internshipEndDate) {
         matchIntern = false;
       } else {
         const daysLeft = Math.ceil(
@@ -141,12 +150,15 @@ export default function AdminEmployees() {
     const errors = {};
     setCreateErr("");
 
+    const isInternForm = formData.employmentType === "paid-intern" || formData.employmentType === "unpaid-intern";
+
     const hasEmptyField = 
       !formData.displayName.trim() || 
       !formData.email.trim() || 
       !formData.password.trim() || 
       !formData.department.trim() || 
       !formData.designation.trim() || 
+      !formData.joiningDate.trim() ||
       !adminPassword.trim();
 
     if (hasEmptyField) {
@@ -187,6 +199,28 @@ export default function AdminEmployees() {
       errors.designation = "Missing designation";
     }
 
+    // Date of Joining — required, no future dates
+    if (!formData.joiningDate.trim()) {
+      errors.joiningDate = "Date of Joining is required";
+    } else {
+      const jd = new Date(formData.joiningDate);
+      const today = new Date();
+      today.setHours(23, 59, 59, 999);
+      if (isNaN(jd.getTime())) {
+        errors.joiningDate = "Invalid date";
+      } else if (jd > today) {
+        errors.joiningDate = "Joining date cannot be in the future";
+      }
+    }
+
+    // Internship duration — required for intern types
+    if (isInternForm) {
+      const dur = parseInt(formData.internshipDuration, 10);
+      if (!formData.internshipDuration || isNaN(dur) || dur < 1 || dur > 24) {
+        errors.internshipDuration = "Internship duration must be between 1 and 24 months";
+      }
+    }
+
     setFieldErrors(errors);
 
     return Object.keys(errors).length === 0 && !hasEmptyField;
@@ -208,12 +242,14 @@ export default function AdminEmployees() {
         email: formData.email,
         password: formData.password,
         displayName: formData.displayName,
-        role: formData.employmentType === "intern" ? "employee" : formData.role,
+        role: (formData.employmentType === "paid-intern" || formData.employmentType === "unpaid-intern") ? "employee" : formData.role,
         department: formData.department,
         designation: formData.designation,
         employeeId: autoGenerateId ? "" : formData.employeeId,
         teamId: formData.role === "employee" ? formData.teamId || null : null,
         employmentType: formData.employmentType,
+        joiningDate: formData.joiningDate,
+        internshipDuration: formData.internshipDuration,
         adminEmail: userProfile.email,
         adminPassword,
       });
@@ -228,6 +264,8 @@ export default function AdminEmployees() {
         employeeId: "",
         teamId: "",
         employmentType: "full-time",
+        joiningDate: "",
+        internshipDuration: "3",
       });
       setAdminPassword("");
       setShowForm(false);
@@ -381,7 +419,9 @@ async function deletePermanently(archivedUser) {
       employeeId: user.employeeId || "",
       teamId: user.teamId || "",
       shiftId: user.shiftId || "",
-      employmentType: user.employmentType || "full-time",
+      employmentType: user.employmentType === "intern" ? "paid-intern" : (user.employmentType || "full-time"),
+      joiningDate: user.joiningDate || "",
+      internshipDuration: user.internshipDuration ? String(user.internshipDuration) : "3",
       isActive: user.isActive !== undefined ? user.isActive : true,
     });
     setShowEdit(true);
@@ -406,6 +446,23 @@ async function deletePermanently(archivedUser) {
 
     try {
       const lead = leads.find((l) => l.uid === editData.teamId);
+      const normalizedType = editData.employmentType === "intern" ? "paid-intern" : (editData.employmentType || "full-time");
+      const isInternEdit = normalizedType === "paid-intern" || normalizedType === "unpaid-intern";
+
+      // Recalculate internship end date if joiningDate or duration changed
+      let internFields = {};
+      if (isInternEdit && editData.joiningDate) {
+        const dur = parseInt(editData.internshipDuration, 10) || 3;
+        const jd = new Date(editData.joiningDate);
+        const internEnd = new Date(jd);
+        internEnd.setMonth(internEnd.getMonth() + dur);
+        internFields = {
+          internshipStartDate: editData.joiningDate,
+          internshipEndDate: internEnd.toISOString().split("T")[0],
+          internshipDuration: dur,
+        };
+      }
+
       const updates = {
         displayName: editData.displayName,
         email: editData.email,
@@ -421,7 +478,9 @@ async function deletePermanently(archivedUser) {
         teamLeadName:
           editData.role === "employee" ? lead?.displayName || "" : "",
         shiftId: editData.shiftId || null,
-        employmentType: editData.employmentType || "full-time",
+        employmentType: normalizedType,
+        ...(editData.joiningDate ? { joiningDate: editData.joiningDate } : {}),
+        ...internFields,
         isActive: editData.isActive,
         updatedAt: serverTimestamp(),
       };
@@ -766,10 +825,47 @@ async function deletePermanently(archivedUser) {
                 value={formData.employmentType}
                 onChange={handleChange}
               >
-                <option value="full-time">Full-Time</option>
-                <option value="intern">Intern (3 months)</option>
+                <option value="full-time">Full Time Employee</option>
+                <option value="paid-intern">Paid Intern</option>
+                <option value="unpaid-intern">Unpaid Intern</option>
               </select>
             </div>
+            <div className="form-group">
+              <label>Date of Joining *</label>
+              <input
+                name="joiningDate"
+                type="date"
+                value={formData.joiningDate}
+                onChange={handleChange}
+                max={new Date().toISOString().split("T")[0]}
+                className={fieldErrors.joiningDate ? "input-error" : ""}
+              />
+              {fieldErrors.joiningDate && (
+                <span className="form-error">{fieldErrors.joiningDate}</span>
+              )}
+            </div>
+            {(formData.employmentType === "paid-intern" || formData.employmentType === "unpaid-intern") && (
+              <div className="form-group">
+                <label>Internship Duration (months) *</label>
+                <select
+                  name="internshipDuration"
+                  value={formData.internshipDuration}
+                  onChange={handleChange}
+                  className={fieldErrors.internshipDuration ? "input-error" : ""}
+                >
+                  <option value="1">1 month</option>
+                  <option value="2">2 months</option>
+                  <option value="3">3 months</option>
+                  <option value="4">4 months</option>
+                  <option value="5">5 months</option>
+                  <option value="6">6 months</option>
+                  <option value="12">12 months</option>
+                </select>
+                {fieldErrors.internshipDuration && (
+                  <span className="form-error">{fieldErrors.internshipDuration}</span>
+                )}
+              </div>
+            )}
             <div className="form-group">
               <label>Department *</label>
               <select
@@ -1011,10 +1107,44 @@ async function deletePermanently(archivedUser) {
                 value={editData.employmentType}
                 onChange={handleEditChange}
               >
-                <option value="full-time">Full-Time</option>
-                <option value="intern">Intern</option>
+                <option value="full-time">Full Time Employee</option>
+                <option value="paid-intern">Paid Intern</option>
+                <option value="unpaid-intern">Unpaid Intern</option>
               </select>
             </div>
+            <div className="form-group">
+              <label>Date of Joining</label>
+              <input
+                name="joiningDate"
+                type="date"
+                value={editData.joiningDate}
+                onChange={handleEditChange}
+                max={new Date().toISOString().split("T")[0]}
+              />
+              {!editData.joiningDate && (
+                <span className="form-error" style={{ color: "var(--text-muted)", fontStyle: "italic" }}>
+                  Not set — enter the correct joining date
+                </span>
+              )}
+            </div>
+            {(editData.employmentType === "paid-intern" || editData.employmentType === "unpaid-intern") && (
+              <div className="form-group">
+                <label>Internship Duration (months)</label>
+                <select
+                  name="internshipDuration"
+                  value={editData.internshipDuration}
+                  onChange={handleEditChange}
+                >
+                  <option value="1">1 month</option>
+                  <option value="2">2 months</option>
+                  <option value="3">3 months</option>
+                  <option value="4">4 months</option>
+                  <option value="5">5 months</option>
+                  <option value="6">6 months</option>
+                  <option value="12">12 months</option>
+                </select>
+              </div>
+            )}
             <div className="form-group">
               <label
                 style={{
@@ -1034,7 +1164,7 @@ async function deletePermanently(archivedUser) {
                 Account Active
               </label>
             </div>
-            {editingUser?.employmentType === "intern" &&
+            {(editingUser?.employmentType === "paid-intern" || editingUser?.employmentType === "unpaid-intern" || editingUser?.employmentType === "intern") &&
               editingUser?.internshipStatus !== "converted" && (
                 <div className="form-group form-group--full">
                   <button
@@ -1110,8 +1240,9 @@ async function deletePermanently(archivedUser) {
           onChange={(e) => setFilterIntern(e.target.value)}
         >
           <option value="all">All Types</option>
-          <option value="full-time">Full-Time Only</option>
-          <option value="intern">Interns Only</option>
+          <option value="full-time">Full Time Employee</option>
+          <option value="paid-intern">Paid Intern</option>
+          <option value="unpaid-intern">Unpaid Intern</option>
           <option value="completing">Completing Soon</option>
           <option value="completed">Completed</option>
         </select>
@@ -1161,7 +1292,7 @@ async function deletePermanently(archivedUser) {
                           }}
                         >
                           {u.displayName}
-                          {u.employmentType === "intern" && (
+                          {(u.employmentType === "paid-intern" || u.employmentType === "unpaid-intern" || u.employmentType === "intern") && (
                             <span className="intern-badge">
                               {(() => {
                                 const end = u.internshipEndDate

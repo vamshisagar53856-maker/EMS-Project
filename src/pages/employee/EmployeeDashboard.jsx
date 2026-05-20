@@ -212,11 +212,14 @@ export default function EmployeeDashboard() {
 </div>
 
       {/* ── Internship Progress (interns only) ─── */}
-      {userProfile?.employmentType === "intern" && (() => {
-        const start = userProfile.internshipStartDate ? new Date(userProfile.internshipStartDate) : null;
+      {(userProfile?.employmentType === "paid-intern" || userProfile?.employmentType === "unpaid-intern" || userProfile?.employmentType === "intern") && (() => {
+        // Use joiningDate as authoritative start; fall back to internshipStartDate for legacy records
+        const startStr = userProfile.internshipStartDate || userProfile.joiningDate || null;
+        const start = startStr ? new Date(startStr) : null;
         const end = userProfile.internshipEndDate ? new Date(userProfile.internshipEndDate) : null;
         const now = new Date();
-        const totalDays = start && end ? Math.ceil((end - start) / 86400000) : 90;
+        const duration = userProfile.internshipDuration || 3;
+        const totalDays = start && end ? Math.ceil((end - start) / 86400000) : (duration * 30);
         const elapsed = start ? Math.ceil((now - start) / 86400000) : 0;
         const remaining = end ? Math.max(0, Math.ceil((end - now) / 86400000)) : 0;
         const pct = totalDays > 0 ? Math.min(100, Math.round((elapsed / totalDays) * 100)) : 0;
@@ -270,8 +273,8 @@ export default function EmployeeDashboard() {
                   <div className="att-progress-bar" style={{ width: `${pct}%` }} />
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.65rem", color: "var(--text-muted)", marginTop: "0.25rem" }}>
-                  <span>{userProfile.internshipStartDate}</span>
-                  <span>{userProfile.internshipEndDate}</span>
+                  <span>{startStr || "—"}</span>
+                  <span>{userProfile.internshipEndDate || "—"}</span>
                 </div>
               </div>
             </div>

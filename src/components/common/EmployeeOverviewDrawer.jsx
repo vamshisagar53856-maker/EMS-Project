@@ -261,7 +261,11 @@ export default function EmployeeOverviewDrawer({ user, shifts, allUsers, onClose
               {user.role === "employee" && (
                 <InfoItem label="Team Lead" value={teamLead ? teamLead.displayName : "Not assigned"} />
               )}
-              <InfoItem label="Joined" value={fmtDate(user.createdAt)} />
+              <InfoItem label="Joined" value={
+                user.joiningDate
+                  ? new Date(user.joiningDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
+                  : (user.createdAt ? fmtDate(user.createdAt) : "Not Available")
+              } />
               <InfoItem label="Status" value={
                 <span className={`status-pill status-pill--${user.isActive ? "green" : "red"}`}>
                   {user.isActive ? "Active" : "Inactive"}
@@ -271,11 +275,14 @@ export default function EmployeeOverviewDrawer({ user, shifts, allUsers, onClose
           </Section>
 
           {/* ── INTERNSHIP DETAILS (only for interns) ───── */}
-          {user.employmentType === "intern" && (() => {
-            const start = user.internshipStartDate ? new Date(user.internshipStartDate) : null;
+          {(user.employmentType === "paid-intern" || user.employmentType === "unpaid-intern" || user.employmentType === "intern") && (() => {
+            // Use joiningDate as the authoritative start; fall back to internshipStartDate
+            const startStr = user.internshipStartDate || user.joiningDate || null;
+            const start = startStr ? new Date(startStr) : null;
             const end = user.internshipEndDate ? new Date(user.internshipEndDate) : null;
             const now = new Date();
-            const totalDays = start && end ? Math.ceil((end - start) / 86400000) : 90;
+            const duration = user.internshipDuration || 3;
+            const totalDays = start && end ? Math.ceil((end - start) / 86400000) : (duration * 30);
             const elapsed = start ? Math.ceil((now - start) / 86400000) : 0;
             const remaining = end ? Math.max(0, Math.ceil((end - now) / 86400000)) : 0;
             const pct = totalDays > 0 ? Math.min(100, Math.round((elapsed / totalDays) * 100)) : 0;
@@ -290,6 +297,7 @@ export default function EmployeeOverviewDrawer({ user, shifts, allUsers, onClose
               : status === "Completed" ? "green"
               : status === "Completing Soon" ? "amber"
               : "green";
+            const internTypeName = user.employmentType === "unpaid-intern" ? "Unpaid Intern" : "Paid Intern";
             return (
               <Section
   title="Internship Details"
@@ -312,7 +320,9 @@ export default function EmployeeOverviewDrawer({ user, shifts, allUsers, onClose
   }
 >
                 <InfoGrid>
-                  <InfoItem label="Started" value={user.internshipStartDate || "—"} mono />
+                  <InfoItem label="Type" value={internTypeName} />
+                  <InfoItem label="Duration" value={`${duration} month${duration !== 1 ? "s" : ""}`} />
+                  <InfoItem label="Started" value={startStr || "—"} mono />
                   <InfoItem label="Ends" value={user.internshipEndDate || "—"} mono />
                   <InfoItem label="Remaining" value={remainLabel} />
                   <InfoItem label="Status" value={

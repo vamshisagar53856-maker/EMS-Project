@@ -66,9 +66,10 @@ export default function AdminDashboard() {
       ? Math.round((present.length / employees.length) * 100)
       : 0;
 
-  // Intern stats
+  // Intern stats (covers paid-intern, unpaid-intern, and legacy intern)
+  const INTERN_TYPES = ["paid-intern", "unpaid-intern", "intern"];
   const interns = users.filter(
-    (u) => u.employmentType === "intern" && u.isActive,
+    (u) => INTERN_TYPES.includes(u.employmentType) && u.isActive,
   );
 
   const completingSoon = interns.filter((u) => {

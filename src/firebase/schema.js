@@ -27,9 +27,14 @@ import { db } from "./config";
 //   department: string,          // "Engineering" | "Design" | "QA" | "HR" | "Finance" | "Operations"
 //   designation: string,         // "Senior Developer", "Team Lead", etc.
 //   phone: string,
-//   joinDate: Timestamp,
+//   joiningDate: string,         // "YYYY-MM-DD" — admin-selected Date of Joining (required)
 //   managerId: string | null,    // uid of team lead (for employees)
 //   teamId: string | null,       // uid of team lead (for employees)
+//   employmentType: "full-time" | "paid-intern" | "unpaid-intern",
+//   internshipStartDate: string | null,    // "YYYY-MM-DD" — equals joiningDate for interns
+//   internshipEndDate: string | null,      // "YYYY-MM-DD" — joiningDate + internshipDuration months
+//   internshipDuration: number | null,     // months (e.g. 3, 6)
+//   internshipStatus: "active" | "completed" | "converted" | null,
 //   leaveBalance: {
 //     casual: number,            // remaining days
 //     sick: number,
@@ -247,7 +252,7 @@ export async function createAdminProfile(uid, email) {
     department: "Administration",
     designation: "HR Administrator",
     phone: "",
-    joinDate: serverTimestamp(),
+    joiningDate: new Date().toISOString().split("T")[0],
     managerId: null,
     teamId: null,
     leaveBalance: { casual: 12, sick: 12, annual: 21 },
