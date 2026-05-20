@@ -4,10 +4,11 @@ import { useAuth } from "../context/AuthContext";
 import { useTask } from "../context/TaskContext";
 import Layout from "../components/common/Layout";
 import { ADMIN_NAV, LEAD_NAV, EMPLOYEE_NAV } from "../utils/navigation";
+import { normalizeStatus } from "../hooks/useFirestore";
 
 const COLUMNS = [
   {
-    id: "pending",
+    id: "PENDING",
     label: "Todo",
     icon: (
       <svg
@@ -32,7 +33,7 @@ const COLUMNS = [
   },
 
   {
-    id: "in_progress",
+    id: "IN_PROGRESS",
     label: "In Progress",
     icon: (
       <svg
@@ -57,7 +58,7 @@ const COLUMNS = [
   },
 
   {
-    id: "done",
+    id: "COMPLETED",
     label: "Completed",
     icon: (
       <svg
@@ -82,7 +83,7 @@ const COLUMNS = [
   },
 
   {
-    id: "blocked",
+    id: "BLOCKED",
     label: "Blocked",
     icon: (
       <svg
@@ -154,30 +155,23 @@ export default function TaskBoard() {
   const [draggedId,  setDraggedId]  = useState(null);
   const [dragOverCol, setDragOverCol] = useState(null);
 
-  const STATUS_MAP = {
-    pending: "pending",
-    todo: "pending",
-    "to do": "pending",
-    in_progress: "in_progress",
-    "in progress": "in_progress",
-    done: "done",
-    completed: "done",
-    blocked: "blocked",
-  };
-
-  // Group tasks by status (blocked is a valid status stored in Firestore)
+  // Group tasks by status
   const grouped = useMemo(() => {
-    const map = { pending: [], in_progress: [], done: [], blocked: [] };
+    const map = { PENDING: [], IN_PROGRESS: [], COMPLETED: [], BLOCKED: [] };
     for (const t of tasks) {
-      const normalized = STATUS_MAP[String(t.status || "pending").toLowerCase()] || "pending";
-      map[normalized].push(t);
+      const normalized = normalizeStatus(t.status);
+      if (map[normalized]) {
+        map[normalized].push(t);
+      } else {
+        map.PENDING.push(t);
+      }
     }
     return map;
   }, [tasks]);
 
   // Summary counts
   const total    = tasks.length;
-  const doneCount = grouped.done.length;
+  const doneCount = grouped.COMPLETED.length;
   const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
 
   function onDragStart(e, id) {
@@ -347,7 +341,7 @@ function TaskCard({ task, isDragging, onDragStart, onDragEnd, columns, onQuickMo
 
   const deadline    = task.deadline?.toDate?.();
   const today       = new Date(); today.setHours(0,0,0,0);
-  const isOverdue   = deadline && deadline < today && task.status !== "done";
+  const isOverdue   = deadline && deadline < today && task.status !== "COMPLETED";
   const pStyle      = PRIORITY_STYLE[task.priority] || PRIORITY_STYLE.medium;
 
   return (

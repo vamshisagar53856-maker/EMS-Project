@@ -12,7 +12,8 @@ import {
 import { ADMIN_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 import AttendanceCard from "../../components/attendance/AttendanceCard";
-import { getTodaysMeetings } from "../../utils/meetings";
+import { getTodaysMeetings, formatTimeStr } from "../../utils/meetings";
+import { useUpcomingHolidays } from "../../hooks/useFirestoreExtensions";
 
 /** Returns today's date as "YYYY-MM-DD" in local time. */
 function getTodayStr() {
@@ -46,6 +47,7 @@ export default function AdminDashboard() {
   const { data: meetings, loading: mLoad } = useUpcomingMeetings();
   const { data: announcements } = useAnnouncements();
   const { data: leaveRequests } = useAllLeaveRequests();
+  const { data: upcomingHolidays } = useUpcomingHolidays();
 
   // ── Stats Calculation ───────────────────────
   const employees = users.filter((u) => u.isActive);
@@ -457,7 +459,7 @@ export default function AdminDashboard() {
                     </span>
 
                     <span className="meeting-time">
-                      {m.date} · {m.time}
+                      {m.date} · {formatTimeStr(m.startTime || m.time)}{m.endTime && ` - ${formatTimeStr(m.endTime)}`}
                     </span>
                   </div>
 
@@ -522,6 +524,40 @@ export default function AdminDashboard() {
           </div>
 
           <DeptBreakdown users={employees} />
+        </div>
+
+        {/* Upcoming Holidays */}
+        <div className="dashboard-card">
+          <div className="card-header">
+            <h3 className="card-title">Upcoming Holidays</h3>
+            <span className="card-badge">{upcomingHolidays.length}</span>
+          </div>
+          {upcomingHolidays.length === 0 ? (
+            <div className="card-empty">No upcoming holidays scheduled.</div>
+          ) : (
+            <div className="announcements-list">
+              {upcomingHolidays.slice(0, 5).map((h) => {
+                const dt = new Date(h.date + "T12:00:00");
+                const daysLeft = Math.ceil((dt - new Date()) / 86400000);
+                const typeColor = h.type === "public" ? "green" : h.type === "optional" ? "blue" : "amber";
+                return (
+                  <div key={h.id} className="announcement-row">
+                    <span className="announcement-priority-dot" />
+                    <div className="announcement-content">
+                      <span className="announcement-title">🎉 {h.name}</span>
+                      <span className="announcement-msg">
+                        {dt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+                        {" · "}
+                        <span className={`status-pill status-pill--${typeColor}`} style={{ fontSize: "0.65rem" }}>{h.type}</span>
+                        {" · "}
+                        {daysLeft === 1 ? "Tomorrow!" : `in ${daysLeft} days`}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 

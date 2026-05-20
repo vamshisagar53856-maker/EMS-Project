@@ -37,9 +37,10 @@ export default function EmployeeTasks() {
           onChange={(e) => setFilterStatus(e.target.value)}
         >
           <option value="all">All Status</option>
-          <option value="pending">Pending</option>
-          <option value="in_progress">In Progress</option>
-          <option value="done">Done</option>
+          <option value="PENDING">Todo</option>
+          <option value="IN_PROGRESS">In Progress</option>
+          <option value="COMPLETED">Completed</option>
+          <option value="BLOCKED">Blocked</option>
         </select>
         <select
           className="filter-select"
@@ -164,11 +165,20 @@ export default function EmployeeTasks() {
                   value={t.status}
                   onChange={(e) => handleStatusChange(t.id, e.target.value)}
                   disabled={updating[t.id]}
-                  className={`status-select status-select--${t.status === "done" ? "green" : t.status === "in_progress" ? "blue" : "gray"}`}
+                  className={`status-select status-select--${
+                    t.status === "COMPLETED"
+                      ? "green"
+                      : t.status === "IN_PROGRESS"
+                        ? "blue"
+                        : t.status === "BLOCKED"
+                          ? "red"
+                          : "gray"
+                  }`}
                 >
-                  <option value="pending">Pending</option>
-                  <option value="in_progress">In Progress</option>
-                  <option value="done">Done</option>
+                  <option value="PENDING">Todo</option>
+                  <option value="IN_PROGRESS">In Progress</option>
+                  <option value="COMPLETED">Completed</option>
+                  <option value="BLOCKED">Blocked</option>
                 </select>
               </div>
             </div>

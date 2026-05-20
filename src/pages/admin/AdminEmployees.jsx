@@ -6,7 +6,7 @@
 
 import React, { useState } from "react";
 import { useAuth } from "../../context/AuthContext";
-import { useAllUsers, useDepartments } from "../../hooks/useFirestore";
+import { useAllUsers, useDepartments, useCollection } from "../../hooks/useFirestore";
 import {
   useShifts,
   usePendingRemovalRequests,
@@ -21,6 +21,7 @@ import {
   updateDoc,
   deleteDoc,
   serverTimestamp,
+  setDoc,
 } from "firebase/firestore";
 import { db } from "../../firebase/config";
 
@@ -82,8 +83,11 @@ export default function AdminEmployees() {
   const [showAdminPassword, setShowAdminPassword] = useState(false);
   const [searchQ, setSearchQ] = useState("");
   const [filterRole, setFilterRole] = useState("all");
-
   const [filterIntern, setFilterIntern] = useState("all");
+
+  const [sortBy, setSortBy] = useState("newest");
+  const [autoGenerateId, setAutoGenerateId] = useState(true);
+  const { data: archivedUsers } = useCollection("archived_users");
 
   const filtered = users.filter((u) => {
     const matchQ =
@@ -113,11 +117,41 @@ export default function AdminEmployees() {
     return matchQ && matchRole && matchIntern;
   });
 
+  const sortedAndFiltered = [...filtered].sort((a, b) => {
+    if (sortBy === "newest") {
+      const t1 = a.createdAt?.toMillis?.() || (a.createdAt?.seconds ? a.createdAt.seconds * 1000 : (a.createdAt ? new Date(a.createdAt).getTime() : 0));
+      const t2 = b.createdAt?.toMillis?.() || (b.createdAt?.seconds ? b.createdAt.seconds * 1000 : (b.createdAt ? new Date(b.createdAt).getTime() : 0));
+      return t2 - t1;
+    } else if (sortBy === "oldest") {
+      const t1 = a.createdAt?.toMillis?.() || (a.createdAt?.seconds ? a.createdAt.seconds * 1000 : (a.createdAt ? new Date(a.createdAt).getTime() : 0));
+      const t2 = b.createdAt?.toMillis?.() || (b.createdAt?.seconds ? b.createdAt.seconds * 1000 : (b.createdAt ? new Date(b.createdAt).getTime() : 0));
+      return t1 - t2;
+    } else if (sortBy === "a-z") {
+      return (a.displayName || "").localeCompare(b.displayName || "");
+    } else if (sortBy === "z-a") {
+      return (b.displayName || "").localeCompare(a.displayName || "");
+    }
+    return 0;
+  });
+
   function handleChange(e) {
     setFormData((p) => ({ ...p, [e.target.name]: e.target.value }));
   }
   function validateForm() {
     const errors = {};
+    setCreateErr("");
+
+    const hasEmptyField = 
+      !formData.displayName.trim() || 
+      !formData.email.trim() || 
+      !formData.password.trim() || 
+      !formData.department.trim() || 
+      !formData.designation.trim() || 
+      !adminPassword.trim();
+
+    if (hasEmptyField) {
+      setCreateErr("All required fields must be filled");
+    }
 
     // Full Name
     if (!formData.displayName.trim()) {
@@ -129,10 +163,11 @@ export default function AdminEmployees() {
     // Email
     if (!formData.email.trim()) {
       errors.email = "Email is required";
-    } else if (!/^[A-Za-z0-9@._-]+$/.test(formData.email)) {
-      errors.email = "Email contains invalid characters";
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
-      errors.email = "Enter a valid email address";
+    } else {
+      const emailRegex = /^[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+      if (!emailRegex.test(formData.email.trim())) {
+        errors.email = "Please enter a valid email address";
+      }
     }
 
     // Password
@@ -142,9 +177,19 @@ export default function AdminEmployees() {
       errors.password = "Password must be at least 6 characters";
     }
 
+    // Department
+    if (!formData.department.trim()) {
+      errors.department = "Missing department";
+    }
+
+    // Designation
+    if (!formData.designation.trim()) {
+      errors.designation = "Missing designation";
+    }
+
     setFieldErrors(errors);
 
-    return Object.keys(errors).length === 0;
+    return Object.keys(errors).length === 0 && !hasEmptyField;
   }
 
   async function handleCreate(e) {
@@ -154,7 +199,7 @@ export default function AdminEmployees() {
     setCreateErr("");
     setCreateOk("");
     if (!adminPassword) {
-      setCreateErr("Enter your own password to confirm this action.");
+      setCreateErr("Admin password is incorrect");
       return;
     }
     setCreating(true);
@@ -166,14 +211,13 @@ export default function AdminEmployees() {
         role: formData.employmentType === "intern" ? "employee" : formData.role,
         department: formData.department,
         designation: formData.designation,
-        employeeId: formData.employeeId,
+        employeeId: autoGenerateId ? "" : formData.employeeId,
         teamId: formData.role === "employee" ? formData.teamId || null : null,
         employmentType: formData.employmentType,
-        // Restore admin session after creating the sub-account
         adminEmail: userProfile.email,
         adminPassword,
       });
-      setCreateOk(`✅ ${formData.displayName} created! They can now log in.`);
+      setCreateOk("Employee account created successfully");
       setFormData({
         displayName: "",
         email: "",
@@ -240,6 +284,21 @@ async function removeEmployee(user) {
   if (!confirmDelete) return;
 
   try {
+    const archiveData = {
+      uid: user.uid,
+      displayName: user.displayName || "",
+      employeeId: user.employeeId || "",
+      email: user.email || "",
+      department: user.department || "",
+      role: user.role || "",
+      removedBy: userProfile?.displayName || userProfile?.email || "Admin",
+      removedAt: new Date().toISOString(),
+      previousTeamLead: user.teamLeadName || "None",
+      status: "archived",
+      originalUserData: { ...user, isActive: false },
+    };
+
+    await setDoc(doc(db, "archived_users", user.uid), archiveData);
     await deleteDoc(doc(db, "users", user.uid));
 
     setCreateOk(`✅ ${user.displayName} removed successfully.`);
@@ -250,6 +309,61 @@ async function removeEmployee(user) {
   } catch (err) {
     setCreateErr(err.message || "Failed to remove employee.");
 
+    setTimeout(() => {
+      setCreateErr("");
+    }, 3000);
+  }
+}
+
+async function restoreEmployee(archivedUser) {
+  const confirmRestore = window.confirm(
+    `Are you sure you want to restore ${archivedUser.displayName}'s account?`
+  );
+  if (!confirmRestore) return;
+
+  try {
+    const original = archivedUser.originalUserData || {
+      uid: archivedUser.uid,
+      displayName: archivedUser.displayName,
+      employeeId: archivedUser.employeeId,
+      email: archivedUser.email,
+      department: archivedUser.department,
+      role: archivedUser.role,
+      isActive: true,
+    };
+
+    original.isActive = true;
+    original.updatedAt = serverTimestamp();
+
+    await setDoc(doc(db, "users", archivedUser.uid), original);
+    await deleteDoc(doc(db, "archived_users", archivedUser.uid));
+
+    setCreateOk(`✅ ${archivedUser.displayName} restored successfully.`);
+    setTimeout(() => {
+      setCreateOk("");
+    }, 3000);
+  } catch (err) {
+    setCreateErr(err.message || "Failed to restore employee.");
+    setTimeout(() => {
+      setCreateErr("");
+    }, 3000);
+  }
+}
+
+async function deletePermanently(archivedUser) {
+  const confirmDelete = window.confirm(
+    `Are you sure you want to PERMANENTLY delete ${archivedUser.displayName}? This action cannot be undone.`
+  );
+  if (!confirmDelete) return;
+
+  try {
+    await deleteDoc(doc(db, "archived_users", archivedUser.uid));
+    setCreateOk(`✅ ${archivedUser.displayName} permanently deleted.`);
+    setTimeout(() => {
+      setCreateOk("");
+    }, 3000);
+  } catch (err) {
+    setCreateErr(err.message || "Failed to delete employee permanently.");
     setTimeout(() => {
       setCreateErr("");
     }, 3000);
@@ -550,7 +664,6 @@ async function removeEmployee(user) {
             </div>
             <div className="form-group">
               <label>Email *</label>
-
               <input
                 name="email"
                 type="text"
@@ -562,7 +675,11 @@ async function removeEmployee(user) {
                   }));
                 }}
                 placeholder="abcd@gmail.com"
+                className={fieldErrors.email ? "input-error" : ""}
               />
+              {fieldErrors.email && (
+                <span className="form-error">{fieldErrors.email}</span>
+              )}
             </div>
 
             <div className="form-group">
@@ -615,13 +732,24 @@ async function removeEmployee(user) {
               )}
             </div>
             <div className="form-group">
-              <label>Employee ID (leave blank to auto-generate)</label>
-              <input
-                name="employeeId"
-                value={formData.employeeId}
-                onChange={handleChange}
-                placeholder="e.g. EMP-099"
-              />
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                <input
+                  type="checkbox"
+                  checked={autoGenerateId}
+                  onChange={(e) => setAutoGenerateId(e.target.checked)}
+                  style={{ width: "auto" }}
+                />
+                Auto-generate Employee ID
+              </label>
+              {!autoGenerateId && (
+                <input
+                  name="employeeId"
+                  value={formData.employeeId}
+                  onChange={handleChange}
+                  placeholder="e.g. EMP-099"
+                  style={{ marginTop: "0.5rem" }}
+                />
+              )}
             </div>
             <div className="form-group">
               <label>Role *</label>
@@ -648,20 +776,28 @@ async function removeEmployee(user) {
                 name="department"
                 value={formData.department}
                 onChange={handleChange}
+                className={fieldErrors.department ? "input-error" : ""}
               >
                 {activeDepts.map((d) => (
                   <option key={d}>{d}</option>
                 ))}
               </select>
+              {fieldErrors.department && (
+                <span className="form-error">{fieldErrors.department}</span>
+              )}
             </div>
             <div className="form-group">
-              <label>Designation</label>
+              <label>Designation *</label>
               <input
                 name="designation"
                 value={formData.designation}
                 onChange={handleChange}
                 placeholder="e.g. Senior Developer"
+                className={fieldErrors.designation ? "input-error" : ""}
               />
+              {fieldErrors.designation && (
+                <span className="form-error">{fieldErrors.designation}</span>
+              )}
             </div>
             {formData.role === "employee" && (
               <div className="form-group">
@@ -979,6 +1115,16 @@ async function removeEmployee(user) {
           <option value="completing">Completing Soon</option>
           <option value="completed">Completed</option>
         </select>
+        <select
+          className="filter-select"
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value)}
+        >
+          <option value="newest">Newly Added First</option>
+          <option value="oldest">Oldest First</option>
+          <option value="a-z">A-Z</option>
+          <option value="z-a">Z-A</option>
+        </select>
       </div>
 
       {/* Table */}
@@ -999,7 +1145,7 @@ async function removeEmployee(user) {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((u) => (
+              {sortedAndFiltered.map((u) => (
                 <tr key={u.uid}>
                   <td>
                     <div className="table-user-cell">
@@ -1109,7 +1255,7 @@ async function removeEmployee(user) {
                   </td>
                 </tr>
               ))}
-              {filtered.length === 0 && (
+              {sortedAndFiltered.length === 0 && (
                 <tr>
                   <td colSpan={7} className="table-empty">
                     No employees match your search.
@@ -1118,6 +1264,72 @@ async function removeEmployee(user) {
               )}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* Archived / Deleted Employees Section */}
+      {archivedUsers && archivedUsers.length > 0 && (
+        <div className="form-card" style={{ marginTop: "2rem" }}>
+          <h3 className="form-card-title">Past Members / Deleted Accounts</h3>
+          <p className="text-muted mt-1" style={{ marginBottom: "1.5rem" }}>
+            History of removed employees. You can restore their accounts or permanently delete them.
+          </p>
+          <div className="data-table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>ID</th>
+                  <th>Email</th>
+                  <th>Department</th>
+                  <th>Role</th>
+                  <th>Removed By</th>
+                  <th>Removed At</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {archivedUsers.map((au) => (
+                  <tr key={au.uid || au.id}>
+                    <td>{au.displayName}</td>
+                    <td style={{ fontFamily: "var(--font-mono)", fontSize: "0.8rem" }}>
+                      {au.employeeId}
+                    </td>
+                    <td style={{ fontSize: "0.8rem" }}>{au.email}</td>
+                    <td>{au.department}</td>
+                    <td>
+                      <RolePill role={au.role} />
+                    </td>
+                    <td>{au.removedBy}</td>
+                    <td style={{ fontSize: "0.8rem" }}>
+                      {au.removedAt?.toDate
+                        ? au.removedAt.toDate().toLocaleDateString()
+                        : au.removedAt
+                        ? new Date(au.removedAt).toLocaleDateString()
+                        : "—"}
+                    </td>
+                    <td>
+                      <div className="action-btns">
+                        <button
+                          className="btn-ghost-sm"
+                          style={{ color: "var(--green)" }}
+                          onClick={() => restoreEmployee(au)}
+                        >
+                          Restore
+                        </button>
+                        <button
+                          className="btn-danger-sm"
+                          onClick={() => deletePermanently(au)}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

@@ -15,6 +15,7 @@ import {
   getTodaysMeetings,
   getMeetingState,
   isEmployeeVisible,
+  formatTimeStr,
 } from "../../utils/meetings";
 import { EMPLOYEE_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
@@ -264,7 +265,9 @@ export function EmployeeMeetings() {
                       />
                     </svg>
 
-                    {m.time}
+                    {formatTimeStr(m.startTime || m.time)}
+                    {m.endTime && ` - ${formatTimeStr(m.endTime)}`}
+                    {(m.durationMinutes || m.duration) ? ` (${m.durationMinutes || m.duration} mins)` : ""}
                   </span>
 
                   <span

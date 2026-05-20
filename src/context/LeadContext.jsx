@@ -78,8 +78,8 @@ export function LeadProvider({ children }) {
       members.length > 0
         ? Math.round((presentDays / members.length) * 100)
         : 0;
-    const pendingTasks = tasksData.data.filter((t) => t.status !== "done").length;
-    const completedTasks = tasksData.data.filter((t) => t.status === "done").length;
+    const pendingTasks = tasksData.data.filter((t) => t.status !== "COMPLETED").length;
+    const completedTasks = tasksData.data.filter((t) => t.status === "COMPLETED").length;
     const teamOnLeave = allLeavesData.data.filter(
       (r) =>
         r.status === "approved" &&

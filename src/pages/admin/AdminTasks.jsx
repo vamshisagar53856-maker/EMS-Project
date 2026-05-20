@@ -184,9 +184,10 @@ function getTodayStr() {
                 onChange={(e) => setFilterStatus(e.target.value)}
               >
                 <option value="all">All</option>
-                <option value="pending">Pending</option>
-                <option value="in_progress">In Progress</option>
-                <option value="done">Done</option>
+                <option value="PENDING">Todo</option>
+                <option value="IN_PROGRESS">In Progress</option>
+                <option value="COMPLETED">Completed</option>
+                <option value="BLOCKED">Blocked</option>
               </select>
             </div>
             {tLoad ? (
@@ -277,13 +278,14 @@ function getTodayStr() {
 
   export function StatusBar({ status, taskId, canEdit }) {
     const [updating, setUpdating] = useState(false);
-    const statuses = ["pending", "in_progress", "done"];
+    const statuses = ["PENDING", "IN_PROGRESS", "COMPLETED", "BLOCKED"];
     const labels = {
-      pending: "Pending",
-      in_progress: "In Progress",
-      done: "Done",
+      PENDING: "Todo",
+      IN_PROGRESS: "In Progress",
+      COMPLETED: "Completed",
+      BLOCKED: "Blocked",
     };
-    const colors = { pending: "gray", in_progress: "blue", done: "green" };
+    const colors = { PENDING: "gray", IN_PROGRESS: "blue", COMPLETED: "green", BLOCKED: "red" };
 
     async function handleChange(e) {
       if (!canEdit) return;

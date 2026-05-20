@@ -111,6 +111,15 @@ function useEmployeeShiftAssignment(userId) {
 }
 
 // ── Helper: format Firestore Timestamp ──────────────────────
+function localNormalizeStatus(status) {
+  const s = String(status || "PENDING").toUpperCase();
+  if (s === "TODO" || s === "PENDING" || s === "TO DO") return "PENDING";
+  if (s === "IN_PROGRESS" || s === "IN-PROGRESS" || s === "IN PROGRESS" || s === "DOING") return "IN_PROGRESS";
+  if (s === "DONE" || s === "COMPLETED" || s === "COMPLETE") return "COMPLETED";
+  if (s === "BLOCKED") return "BLOCKED";
+  return "PENDING";
+}
+
 function fmtTs(ts) {
   if (!ts) return "—";
   const d = ts.toDate ? ts.toDate() : new Date(ts);
@@ -170,9 +179,9 @@ export default function EmployeeOverviewDrawer({ user, shifts, allUsers, onClose
 
   const taskStats = useMemo(() => {
     const total = tasks.length;
-    const done = tasks.filter((t) => t.status === "done" || t.status === "completed").length;
-    const pending = tasks.filter((t) => t.status === "pending").length;
-    const inProgress = tasks.filter((t) => t.status === "in-progress" || t.status === "in_progress").length;
+    const done = tasks.filter((t) => localNormalizeStatus(t.status) === "COMPLETED").length;
+    const pending = tasks.filter((t) => localNormalizeStatus(t.status) === "PENDING").length;
+    const inProgress = tasks.filter((t) => localNormalizeStatus(t.status) === "IN_PROGRESS").length;
     const pct = total > 0 ? Math.round((done / total) * 100) : 0;
     return { total, done, pending, inProgress, pct };
   }, [tasks]);
