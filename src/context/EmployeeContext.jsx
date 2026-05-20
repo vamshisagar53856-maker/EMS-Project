@@ -133,15 +133,19 @@ export function EmployeeProvider({ children }) {
 
   // ── Active interns summary (realtime) ──
   useEffect(() => {
+    // Query all active users, then filter client-side for all intern variants
+    // (covers new "paid-intern"/"unpaid-intern" + legacy "intern" values)
     const q = query(
       collection(db, "users"),
       where("isActive", "==", true),
-      where("employmentType", "==", "intern"),
     );
 
     const unsub = onSnapshot(q, (snap) => {
-      const interns = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setActiveInternCount(snap.size);
+      const INTERN_TYPES = ["paid-intern", "unpaid-intern", "intern"];
+      const interns = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((u) => INTERN_TYPES.includes(u.employmentType));
+      setActiveInternCount(interns.length);
       setInternsCompletingSoonCount(
         interns.filter((u) => {
           if (!u.internshipEndDate) return false;

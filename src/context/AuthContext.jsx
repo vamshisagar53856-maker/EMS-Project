@@ -125,10 +125,25 @@ export function AuthProvider({ children }) {
     await sendPasswordResetEmail(auth, email);
   }
 
+// Valid employment types
+const VALID_EMPLOYMENT_TYPES = ["full-time", "paid-intern", "unpaid-intern"];
+
+// Helper: normalize legacy "intern" value to "paid-intern" for safe migration
+function normalizeEmploymentType(type) {
+  if (type === "intern") return "paid-intern";
+  if (VALID_EMPLOYMENT_TYPES.includes(type)) return type;
+  return "full-time";
+}
+
+// Helper: returns true if the employment type is any intern variant
+function isInternType(type) {
+  return type === "paid-intern" || type === "unpaid-intern" || type === "intern";
+}
+
 // Helper function to generate a guaranteed unique next Employee ID by checking active and archived collections
 async function generateUniqueEmployeeId(role, employmentType) {
   let prefix = "EMP-";
-  if (employmentType === "intern") {
+  if (isInternType(employmentType)) {
     prefix = "INT-";
   } else if (role === "admin") {
     prefix = "ADMIN-";
@@ -185,10 +200,13 @@ async function generateUniqueEmployeeId(role, employmentType) {
     employeeId,
     teamId,
     employmentType,
+    joiningDate,
+    internshipDuration,
     adminEmail,
     adminPassword,
   }) {
-    const isIntern = employmentType === "intern";
+    const normalizedEmploymentType = normalizeEmploymentType(employmentType);
+    const isIntern = isInternType(normalizedEmploymentType);
     const defaultLeave = isIntern
       ? { casual: 3, sick: 3, annual: 0 }
       : { casual: 12, sick: 12, annual: 21 };
@@ -213,7 +231,7 @@ async function generateUniqueEmployeeId(role, employmentType) {
       // 1. Generate unique employee ID if auto-generation is enabled (employeeId is blank)
       const finalEmployeeId = employeeId?.trim() 
         ? employeeId.trim() 
-        : await generateUniqueEmployeeId(role, employmentType);
+        : await generateUniqueEmployeeId(role, normalizedEmploymentType);
 
       // 2. Pre-verify Employee ID uniqueness in Firestore (both active and archived)
       const usersSnapshot = await getDocs(collection(db, "users"));
@@ -262,10 +280,21 @@ async function generateUniqueEmployeeId(role, employmentType) {
       // Update new user profile in Firebase Auth via temporary app
       await updateProfile(newUser, { displayName });
 
-      // Internship date calculation
-      const now = new Date();
-      const internEnd = new Date(now);
-      internEnd.setMonth(internEnd.getMonth() + 3);
+      // Joining date: use admin-provided date (required); store as ISO string
+      if (!joiningDate) {
+        throw new Error("Date of Joining is required");
+      }
+      const joiningDateISO = joiningDate; // already "YYYY-MM-DD" from form
+
+      // Internship end date: calculated from joiningDate + duration
+      const duration = isIntern ? (parseInt(internshipDuration, 10) || 3) : 0;
+      let internEndDateISO = null;
+      if (isIntern) {
+        const jd = new Date(joiningDateISO);
+        const internEnd = new Date(jd);
+        internEnd.setMonth(internEnd.getMonth() + duration);
+        internEndDateISO = internEnd.toISOString().split("T")[0];
+      }
 
       // Create Firestore document
       await setDoc(doc(db, "users", newUser.uid), {
@@ -277,13 +306,14 @@ async function generateUniqueEmployeeId(role, employmentType) {
         department:       department,
         designation:      designation,
         phone:            "",
-        joinDate:         serverTimestamp(),
+        joiningDate:      joiningDateISO,
         managerId:        role === "employee" ? (teamId || null) : null,
         teamId:           role === "employee" ? (teamId || null) : null,
-        employmentType:   isIntern ? "intern" : "full-time",
+        employmentType:   normalizedEmploymentType,
         ...(isIntern ? {
-          internshipStartDate: now.toISOString().split("T")[0],
-          internshipEndDate:   internEnd.toISOString().split("T")[0],
+          internshipStartDate: joiningDateISO,
+          internshipEndDate:   internEndDateISO,
+          internshipDuration:  duration,
           internshipStatus:    "active",
         } : {}),
         leaveBalance:     { ...defaultLeave },
