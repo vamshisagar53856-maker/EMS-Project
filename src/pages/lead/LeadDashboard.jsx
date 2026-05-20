@@ -6,7 +6,8 @@ import { useLeadData } from "../../context/LeadContext";
 import { LEAD_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 import AttendanceCard from "../../components/attendance/AttendanceCard";
-import { isEmployeeVisible } from "../../utils/meetings";
+import { isEmployeeVisible, formatTimeStr } from "../../utils/meetings";
+import { useUpcomingHolidays } from "../../hooks/useFirestoreExtensions";
 
 function calcHours(from, to) {
   return (to - from) / 3_600_000;
@@ -27,6 +28,7 @@ export default function LeadDashboard() {
   } = useLeadData();
 
   const todayMeetings = (rawTodayMeetings || []).filter((m) => isEmployeeVisible(m, userProfile));
+  const { data: upcomingHolidays } = useUpcomingHolidays();
 
   const {
     presentDays,
@@ -524,9 +526,9 @@ function openPopup(title, data) {
                   </div>
                   <span
                     className={`status-pill status-pill--${
-                      t.status === "done"
+                      t.status === "COMPLETED"
                         ? "green"
-                        : t.status === "in_progress"
+                        : t.status === "IN_PROGRESS"
                           ? "blue"
                           : "gray"
                     }`}
@@ -555,12 +557,12 @@ function openPopup(title, data) {
                   <div className="meeting-info">
                     <span className="meeting-title">{m.title}</span>
                     <span className="meeting-time">
-                      {m.date} · {m.time}
+                      {m.date} · {formatTimeStr(m.startTime || m.time)}{m.endTime && ` - ${formatTimeStr(m.endTime)}`}
                     </span>
                   </div>
                   {m.meetLink && (() => {
                     const now = new Date();
-                    const start = new Date(`${m.date}T${m.time}`);
+                    const start = new Date(`${m.date}T${m.startTime || m.time}`);
                     const joinWindow = new Date(start.getTime() - 10 * 60 * 1000);
                     return now >= joinWindow ? (
                       <a
@@ -572,7 +574,7 @@ function openPopup(title, data) {
                         Join
                       </a>
                     ) : (
-                      <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>{m.time}</span>
+                      <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>{formatTimeStr(m.startTime || m.time)}</span>
                     );
                   })()}
                 </div>
@@ -602,6 +604,40 @@ function openPopup(title, data) {
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+        </div>
+
+        {/* Upcoming Holidays */}
+        <div className="dashboard-card">
+          <div className="card-header">
+            <h3 className="card-title">Upcoming Holidays</h3>
+            <span className="card-badge">{upcomingHolidays.length}</span>
+          </div>
+          {upcomingHolidays.length === 0 ? (
+            <div className="card-empty">No upcoming holidays scheduled.</div>
+          ) : (
+            <div className="announcements-list">
+              {upcomingHolidays.slice(0, 5).map((h) => {
+                const dt = new Date(h.date + "T12:00:00");
+                const daysLeft = Math.ceil((dt - new Date()) / 86400000);
+                const typeColor = h.type === "public" ? "green" : h.type === "optional" ? "blue" : "amber";
+                return (
+                  <div key={h.id} className="announcement-row">
+                    <span className="announcement-priority-dot" />
+                    <div className="announcement-content">
+                      <span className="announcement-title">🎉 {h.name}</span>
+                      <span className="announcement-msg">
+                        {dt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+                        {" · "}
+                        <span className={`status-pill status-pill--${typeColor}`} style={{ fontSize: "0.65rem" }}>{h.type}</span>
+                        {" · "}
+                        {daysLeft === 1 ? "Tomorrow!" : `in ${daysLeft} days`}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

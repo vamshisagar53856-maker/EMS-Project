@@ -23,6 +23,45 @@ export function calculateEndTime(startTime, durationMins) {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
+/** Add 30 minutes to a HH:mm time string and return HH:mm */
+export function add30Minutes(timeStr) {
+  if (!timeStr) return "";
+  const [h, m] = timeStr.split(":").map(Number);
+  const d = new Date();
+  d.setHours(h, m, 0, 0);
+  d.setMinutes(d.getMinutes() + 30);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+/** Calculate meeting duration in minutes from start and end time HH:mm */
+export function getDurationMins(startStr, endStr) {
+  if (!startStr || !endStr) return 30;
+  const [sh, sm] = startStr.split(":").map(Number);
+  const [eh, em] = endStr.split(":").map(Number);
+  const sDate = new Date();
+  sDate.setHours(sh, sm, 0, 0);
+  const eDate = new Date();
+  eDate.setHours(eh, em, 0, 0);
+  let diff = (eDate.getTime() - sDate.getTime()) / 60000;
+  if (diff < 0) {
+    diff += 24 * 60; // handle wrap around midnight
+  }
+  return diff;
+}
+
+/** Formats HH:mm time string to a user-friendly format: e.g. "10:00 AM" */
+export function formatTimeStr(timeStr) {
+  if (!timeStr) return "";
+  const parts = timeStr.split(":");
+  if (parts.length < 2) return timeStr;
+  let [h, m] = parts.map(Number);
+  const ampm = h >= 12 ? "PM" : "AM";
+  h = h % 12;
+  h = h ? h : 12; // the hour '0' should be '12'
+  const minStr = String(m).padStart(2, "0");
+  return `${h}:${minStr} ${ampm}`;
+}
+
 /** Helper to check if a user has joined the meeting */
 export function isUserJoined(meeting, userProfile) {
   const userId = userProfile?.uid || userProfile?.id;
@@ -41,33 +80,29 @@ export function isUserJoined(meeting, userProfile) {
 export function getMeetingState(meeting, userProfile) {
   const today = getTodayStr();
   
-  if (meeting.date !== today) {
-    if (meeting.date < today) {
-      return isUserJoined(meeting, userProfile) ? "COMPLETED" : "MISSED";
-    }
+  if (meeting.date < today) {
+    return isUserJoined(meeting, userProfile) ? "COMPLETED" : "MISSED";
+  }
+  if (meeting.date > today) {
     return "UPCOMING";
   }
 
   const now = new Date();
-  const startTimeStr = meeting.time;
-  const endTimeStr = meeting.endTime || calculateEndTime(meeting.time, meeting.duration || 60);
+  const startTimeStr = meeting.startTime || meeting.time;
+  const endTimeStr = meeting.endTime || (meeting.time ? calculateEndTime(meeting.time, meeting.duration || 60) : "");
+
+  if (!startTimeStr) return "UPCOMING";
 
   const start = new Date(`${meeting.date}T${startTimeStr}`);
-  const end = new Date(`${meeting.date}T${endTimeStr}`);
+  const end = endTimeStr ? new Date(`${meeting.date}T${endTimeStr}`) : new Date(start.getTime() + 60 * 60 * 1000);
 
-  // UPCOMING: IF current time < startTime - 10 mins
-  const upcomingThreshold = new Date(start.getTime() - 10 * 60 * 1000);
-  if (now < upcomingThreshold) {
-    return "UPCOMING";
+  if (now > end) {
+    return isUserJoined(meeting, userProfile) ? "COMPLETED" : "MISSED";
   }
-
-  // LIVE: IF current time >= startTime - 10 mins AND current time <= endTime
-  if (now >= upcomingThreshold && now <= end) {
+  if (now >= start && now <= end) {
     return "LIVE";
   }
-
-  // IF endTime passed
-  return isUserJoined(meeting, userProfile) ? "COMPLETED" : "MISSED";
+  return "UPCOMING";
 }
 
 /** Determine if a meeting is visible to a given employee based on role and audience */
@@ -128,5 +163,9 @@ export function getTodaysMeetings(meetings, userProfile) {
 
       return true;
     })
-    .sort((a, b) => (a.time || "").localeCompare(b.time || ""));
+    .sort((a, b) => {
+      const t1 = a.startTime || a.time || "";
+      const t2 = b.startTime || b.time || "";
+      return t1.localeCompare(t2);
+    });
 }

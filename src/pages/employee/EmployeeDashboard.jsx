@@ -10,7 +10,8 @@ import {
 import { EMPLOYEE_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 import AttendanceCard from "../../components/attendance/AttendanceCard";
-import { isEmployeeVisible } from "../../utils/meetings";
+import { isEmployeeVisible, formatTimeStr } from "../../utils/meetings";
+import { useUpcomingHolidays, useEmployeeShift } from "../../hooks/useFirestoreExtensions";
 
 
 function countWorkDays(year, month) {
@@ -48,8 +49,8 @@ export default function EmployeeDashboard() {
   const workDays    = countWorkDays(now.getFullYear(), now.getMonth());
   const attendRate  = workDays > 0 ? Math.round((presentDays / workDays) * 100) : 0;
 
-  const pendingTasks   = tasks.filter(t => t.status !== "done").length;
-  const completedTasks = tasks.filter(t => t.status === "done").length;
+  const pendingTasks   = tasks.filter(t => t.status !== "COMPLETED").length;
+  const completedTasks = tasks.filter(t => t.status === "COMPLETED").length;
 
   const today = new Date().toLocaleDateString("en-IN", {
     weekday: "long", day: "numeric", month: "long", year: "numeric",
@@ -57,9 +58,11 @@ export default function EmployeeDashboard() {
 
   const { data: myLeaves } = useMyLeaveRequests(uid);
   const pendingLeavesCount = myLeaves.filter(r => r.status === "pending_lead" || r.status === "pending_admin").length;
-  
   const balance = userProfile?.leaveBalance || {};
   const totalBalance = (balance.casual || 0) + (balance.sick || 0) + (balance.annual || 0);
+
+  const { data: upcomingHolidays } = useUpcomingHolidays();
+  const { data: myShift } = useEmployeeShift(uid);
 
   return (
     <Layout navItems={EMPLOYEE_NAV} panelLabel="My Portal">
@@ -300,7 +303,7 @@ export default function EmployeeDashboard() {
                     </span>
                   </div>
                   <span className={`status-pill status-pill--${
-                    t.status === "done" ? "green" : t.status === "in_progress" ? "blue" : "gray"
+                    t.status === "COMPLETED" ? "green" : t.status === "IN_PROGRESS" ? "blue" : "gray"
                   }`}>
                     {t.status.replace("_", " ")}
                   </span>
@@ -325,18 +328,18 @@ export default function EmployeeDashboard() {
                   <div className="meeting-dot" />
                   <div className="meeting-info">
                     <span className="meeting-title">{m.title}</span>
-                    <span className="meeting-time">{m.date} · {m.time}</span>
+                    <span className="meeting-time">{m.date} · {formatTimeStr(m.startTime || m.time)}{m.endTime && ` - ${formatTimeStr(m.endTime)}`}</span>
                   </div>
                   {m.meetLink && (() => {
                     const now = new Date();
-                    const start = new Date(`${m.date}T${m.time}`);
+                    const start = new Date(`${m.date}T${m.startTime || m.time}`);
                     const joinWindow = new Date(start.getTime() - 10 * 60 * 1000);
                     return now >= joinWindow ? (
                       <a href={m.meetLink} target="_blank" rel="noreferrer" className="meeting-join-btn">
                         Join
                       </a>
                     ) : (
-                      <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>{m.time}</span>
+                      <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>{formatTimeStr(m.startTime || m.time)}</span>
                     );
                   })()}
                 </div>
@@ -363,6 +366,65 @@ export default function EmployeeDashboard() {
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+        </div>
+
+        {/* ── My Shift ─────────────────── */}
+        <div className="dashboard-card">
+          <div className="card-header">
+            <h3 className="card-title">My Shift</h3>
+          </div>
+          {!myShift ? (
+            <div className="card-empty">No shift assigned. Contact your Team Lead or Admin.</div>
+          ) : (
+            <div style={{ padding: "0.25rem 0" }}>
+              <div style={{ fontWeight: 700, fontSize: "1.05rem" }}>{myShift.shiftName}</div>
+              <div style={{ display: "flex", gap: "1.5rem", marginTop: "0.5rem", flexWrap: "wrap" }}>
+                <div>
+                  <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>Start</div>
+                  <div style={{ fontWeight: 600, fontSize: "0.95rem" }}>{myShift.shiftStart || "—"}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>End</div>
+                  <div style={{ fontWeight: 600, fontSize: "0.95rem" }}>{myShift.shiftEnd || "—"}</div>
+                </div>
+              </div>
+              <span className="status-pill status-pill--green" style={{ marginTop: "0.75rem", display: "inline-block" }}>Active</span>
+            </div>
+          )}
+        </div>
+
+        {/* ── Upcoming Holidays ───────────── */}
+        <div className="dashboard-card">
+          <div className="card-header">
+            <h3 className="card-title">Upcoming Holidays</h3>
+            <span className="card-badge">{upcomingHolidays.length}</span>
+          </div>
+          {upcomingHolidays.length === 0 ? (
+            <div className="card-empty">No upcoming holidays scheduled.</div>
+          ) : (
+            <div className="announcements-list">
+              {upcomingHolidays.slice(0, 4).map((h) => {
+                const dt = new Date(h.date + "T12:00:00");
+                const daysLeft = Math.ceil((dt - new Date()) / 86400000);
+                const typeColor = h.type === "public" ? "green" : h.type === "optional" ? "blue" : "amber";
+                return (
+                  <div key={h.id} className="announcement-row">
+                    <span className="announcement-priority-dot" />
+                    <div className="announcement-content">
+                      <span className="announcement-title">🎉 {h.name}</span>
+                      <span className="announcement-msg">
+                        {dt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+                        {" · "}
+                        <span className={`status-pill status-pill--${typeColor}`} style={{ fontSize: "0.65rem" }}>{h.type}</span>
+                        {" · "}
+                        {daysLeft === 1 ? "Tomorrow!" : `in ${daysLeft} days`}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

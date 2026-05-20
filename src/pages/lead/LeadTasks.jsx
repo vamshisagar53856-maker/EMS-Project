@@ -201,9 +201,10 @@ export default function LeadTasks() {
               onChange={(e) => setFilterStatus(e.target.value)}
             >
               <option value="all">All</option>
-              <option value="pending">Pending</option>
-              <option value="in_progress">In Progress</option>
-              <option value="done">Done</option>
+              <option value="PENDING">Todo</option>
+              <option value="IN_PROGRESS">In Progress</option>
+              <option value="COMPLETED">Completed</option>
+              <option value="BLOCKED">Blocked</option>
             </select>
           </div>
           {tLoad ? (
@@ -286,16 +287,19 @@ export default function LeadTasks() {
                       value={t.status}
                       onChange={(e) => handleStatusChange(t.id, e.target.value)}
                       className={`status-select status-select--${
-                        t.status === "done"
+                        t.status === "COMPLETED"
                           ? "green"
-                          : t.status === "in_progress"
+                          : t.status === "IN_PROGRESS"
                             ? "blue"
-                            : "gray"
+                            : t.status === "BLOCKED"
+                              ? "red"
+                              : "gray"
                       }`}
                     >
-                      <option value="pending">Pending</option>
-                      <option value="in_progress">In Progress</option>
-                      <option value="done">Done</option>
+                      <option value="PENDING">Todo</option>
+                      <option value="IN_PROGRESS">In Progress</option>
+                      <option value="COMPLETED">Completed</option>
+                      <option value="BLOCKED">Blocked</option>
                     </select>
                   </div>
                 </div>

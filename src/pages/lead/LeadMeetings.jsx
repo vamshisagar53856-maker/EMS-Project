@@ -26,6 +26,9 @@ import {
   getTodaysMeetings,
   getMeetingState,
   isEmployeeVisible,
+  add30Minutes,
+  getDurationMins,
+  formatTimeStr,
 } from "../../utils/meetings";
 
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -68,13 +71,14 @@ export default function LeadMeetings() {
     startDate: "",
     endDate: "",
     time: "",
-    duration: "60",
+    endTime: "",
     meetLink: "",
     audience: "all",
     agenda: "",
     recurrenceType: "once",
     customDays: [],
   });
+  const [hasManuallyEditedEndTime, setHasManuallyEditedEndTime] = useState(false);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
   const [joining, setJoining] = useState({});
@@ -115,8 +119,26 @@ export default function LeadMeetings() {
       setMsg("❌ Profile still loading. Please wait.");
       return;
     }
+    if (!form.time) {
+      setMsg("❌ Start time is required.");
+      return;
+    }
+    if (!form.endTime) {
+      setMsg("❌ End time is required.");
+      return;
+    }
     if (form.startDate < today) {
       setMsg("❌ Start date cannot be in the past.");
+      return;
+    }
+    const now = new Date();
+    const curTimeStr = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    if (form.startDate === today && form.time < curTimeStr) {
+      setMsg("❌ Start time cannot be in the past.");
+      return;
+    }
+    if (form.endTime <= form.time) {
+      setMsg("❌ End time must be after start time.");
       return;
     }
     if (form.recurrenceType !== "once" && form.endDate < form.startDate) {
@@ -131,15 +153,17 @@ export default function LeadMeetings() {
     setSaving(true);
     setMsg("");
     try {
-      const endTime = calculateEndTime(form.time, form.duration);
+      const durationMins = getDurationMins(form.time, form.endTime);
       const base = {
         title: form.title,
         agenda: form.agenda || "",
         scheduledBy: userProfile.uid,
         scheduledByName: userProfile.displayName || "Team Lead",
         time: form.time,
-        duration: parseInt(form.duration, 10),
-        endTime,
+        startTime: form.time,
+        endTime: form.endTime,
+        durationMinutes: durationMins,
+        duration: durationMins,
         meetLink: form.meetLink || "",
         audience: form.audience || "all",
         status: "upcoming",
@@ -179,13 +203,14 @@ export default function LeadMeetings() {
         startDate: "",
         endDate: "",
         time: "",
-        duration: "60",
+        endTime: "",
         meetLink: "",
         audience: "all",
         agenda: "",
         recurrenceType: "once",
         customDays: [],
       });
+      setHasManuallyEditedEndTime(false);
     } catch (err) {
       setMsg("❌ " + err.message);
     }
@@ -358,26 +383,31 @@ export default function LeadMeetings() {
                   name="time"
                   type="time"
                   value={form.time}
-                  onChange={handleChange}
+                  onChange={(e) => {
+                    const newTime = e.target.value;
+                    setForm((p) => {
+                      const updated = { ...p, time: newTime };
+                      if (!hasManuallyEditedEndTime) {
+                        updated.endTime = add30Minutes(newTime);
+                      }
+                      return updated;
+                    });
+                  }}
                   required
                 />
               </div>
               <div className="form-group">
-                <label>Duration *</label>
-                <select
-                  name="duration"
-                  value={form.duration}
-                  onChange={handleChange}
+                <label>End Time *</label>
+                <input
+                  name="endTime"
+                  type="time"
+                  value={form.endTime}
+                  onChange={(e) => {
+                    setHasManuallyEditedEndTime(true);
+                    handleChange(e);
+                  }}
                   required
-                >
-                  <option value="15">15 mins</option>
-                  <option value="30">30 mins</option>
-                  <option value="45">45 mins</option>
-                  <option value="60">1 hour</option>
-                  <option value="90">1.5 hours</option>
-                  <option value="120">2 hours</option>
-                  <option value="180">3 hours</option>
-                </select>
+                />
               </div>
             </div>
 
@@ -508,7 +538,9 @@ export default function LeadMeetings() {
                     </div>
                     <div className="meeting-card-meta">
                       <span>
-                        📅 {m.date} · ⏰ {m.time}
+                        📅 {m.date} · ⏰ {formatTimeStr(m.startTime || m.time)}
+                        {m.endTime && ` - ${formatTimeStr(m.endTime)}`}
+                        {(m.durationMinutes || m.duration) ? ` (${m.durationMinutes || m.duration} mins)` : ""}
                       </span>
                       <span>👤 {m.scheduledByName}</span>
                     </div>

@@ -9,15 +9,18 @@ import {
   sendPasswordResetEmail,
   onAuthStateChanged,
   updateProfile,
-  signInWithEmailAndPassword as reSignIn,
+  getAuth,
 } from "firebase/auth";
 import {
   doc,
   setDoc,
   serverTimestamp,
   onSnapshot,
+  collection,
+  getDocs,
 } from "firebase/firestore";
-import { auth, db } from "../firebase/config";
+import app, { auth, db } from "../firebase/config";
+import { initializeApp, deleteApp } from "firebase/app";
 
 // ── Context ────────────────────────────────────
 const AuthContext = createContext(null);
@@ -122,13 +125,56 @@ export function AuthProvider({ children }) {
     await sendPasswordResetEmail(auth, email);
   }
 
+// Helper function to generate a guaranteed unique next Employee ID by checking active and archived collections
+async function generateUniqueEmployeeId(role, employmentType) {
+  let prefix = "EMP-";
+  if (employmentType === "intern") {
+    prefix = "INT-";
+  } else if (role === "admin") {
+    prefix = "ADMIN-";
+  } else if (role === "lead") {
+    prefix = "TL-";
+  } else {
+    prefix = "EMP-";
+  }
+
+  // Fetch both active and archived users to never reuse IDs
+  const usersSnapshot = await getDocs(collection(db, "users"));
+  const archivedSnapshot = await getDocs(collection(db, "archived_users"));
+
+  const allIds = new Set();
+  usersSnapshot.forEach(docSnap => {
+    const id = docSnap.data().employeeId;
+    if (id) allIds.add(id.trim().toUpperCase());
+  });
+  archivedSnapshot.forEach(docSnap => {
+    const id = docSnap.data().employeeId;
+    if (id) allIds.add(id.trim().toUpperCase());
+  });
+
+  let prefixesToCheck = [prefix];
+  if (prefix === "ADMIN-") {
+    prefixesToCheck.push("ADM-"); // cover legacy formats if any
+  }
+
+  let maxNum = 0;
+  for (const id of allIds) {
+    for (const p of prefixesToCheck) {
+      if (id.startsWith(p)) {
+        const numStr = id.slice(p.length);
+        const num = parseInt(numStr, 10);
+        if (!isNaN(num) && num > maxNum) {
+          maxNum = num;
+        }
+      }
+    }
+  }
+
+  const nextNum = maxNum + 1;
+  return `${prefix}${String(nextNum).padStart(3, "0")}`;
+}
+
   // ── signup (admin creates a new user) ──────────────────────
-  // IMPORTANT: createUserWithEmailAndPassword also SIGNS IN as
-  // the new user, stealing the admin's session. We work around
-  // this by using a secondary Firebase Auth instance trick:
-  // we re-authenticate the admin immediately after. A cleaner
-  // production approach is a Cloud Function, but for a
-  // beginner-friendly setup we capture admin credentials first.
   async function signup({
     email,
     password,
@@ -139,7 +185,6 @@ export function AuthProvider({ children }) {
     employeeId,
     teamId,
     employmentType,
-    // adminEmail + adminPassword let us restore the admin session
     adminEmail,
     adminPassword,
   }) {
@@ -147,49 +192,117 @@ export function AuthProvider({ children }) {
     const defaultLeave = isIntern
       ? { casual: 3, sick: 3, annual: 0 }
       : { casual: 12, sick: 12, annual: 21 };
-    const prefix       = { admin: "ADM", lead: "TL", employee: "EMP" };
-    const autoId       = `${isIntern ? "INT" : (prefix[role] || "EMP")}-${Date.now().toString().slice(-4)}`;
 
-    // 1. Create the new Firebase Auth account (signs us in as them)
-    const { user: newUser } = await createUserWithEmailAndPassword(auth, email, password);
-    await updateProfile(newUser, { displayName });
-
-    // Internship date calculation
-    const now = new Date();
-    const internEnd = new Date(now);
-    internEnd.setMonth(internEnd.getMonth() + 3);
-
-    await setDoc(doc(db, "users", newUser.uid), {
-      uid:              newUser.uid,
-      email,
-      displayName,
-      employeeId:       employeeId?.trim() || autoId,
-      role,
-      department:       department || "General",
-      designation:      designation || "",
-      phone:            "",
-      joinDate:         serverTimestamp(),
-      managerId:        role === "employee" ? (teamId || null) : null,
-      teamId:           role === "employee" ? (teamId || null) : null,
-      employmentType:   isIntern ? "intern" : "full-time",
-      ...(isIntern ? {
-        internshipStartDate: now.toISOString().split("T")[0],
-        internshipEndDate:   internEnd.toISOString().split("T")[0],
-        internshipStatus:    "active",
-      } : {}),
-      leaveBalance:     { ...defaultLeave },
-      leaveEntitlement: { ...defaultLeave },
-      isActive:         true,
-      createdAt:        serverTimestamp(),
-      updatedAt:        serverTimestamp(),
-    });
-
-    // 3. Restore admin session if credentials provided
-    if (adminEmail && adminPassword) {
-      await reSignIn(auth, adminEmail, adminPassword);
+    // Strict validation for required fields
+    if (!displayName || !displayName.trim() || 
+        !email || !email.trim() || 
+        !password || !password.trim() || 
+        !department || !department.trim() || 
+        !designation || !designation.trim()) {
+      throw new Error("All required fields must be filled");
     }
 
-    return newUser;
+    // Strict email format validation
+    const emailRegex = /^[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+    if (!emailRegex.test(email.trim())) {
+      throw new Error("Please enter a valid email address");
+    }
+
+    let tempApp = null;
+    try {
+      // 1. Generate unique employee ID if auto-generation is enabled (employeeId is blank)
+      const finalEmployeeId = employeeId?.trim() 
+        ? employeeId.trim() 
+        : await generateUniqueEmployeeId(role, employmentType);
+
+      // 2. Pre-verify Employee ID uniqueness in Firestore (both active and archived)
+      const usersSnapshot = await getDocs(collection(db, "users"));
+      const archivedSnapshot = await getDocs(collection(db, "archived_users"));
+
+      let idExists = false;
+      usersSnapshot.forEach((docSnap) => {
+        if (docSnap.data().employeeId?.trim().toUpperCase() === finalEmployeeId.toUpperCase()) {
+          idExists = true;
+        }
+      });
+      archivedSnapshot.forEach((docSnap) => {
+        if (docSnap.data().employeeId?.trim().toUpperCase() === finalEmployeeId.toUpperCase()) {
+          idExists = true;
+        }
+      });
+
+      if (idExists) {
+        throw new Error("Employee ID already exists");
+      }
+
+      // 3. Initialize temporary Firebase app to authenticate admin and create user safely
+      const appName = `TempAdminAuth-${Date.now()}-${Math.random().toString(36).substring(7)}`;
+      tempApp = initializeApp(app.options, appName);
+      const tempAuth = getAuth(tempApp);
+
+      // Verify admin password properly before creating any account
+      try {
+        await signInWithEmailAndPassword(tempAuth, adminEmail, adminPassword);
+      } catch (err) {
+        throw new Error("Admin password is incorrect");
+      }
+
+      // Create new user in Firebase Auth via temporary app (admin session remains intact)
+      let newUser;
+      try {
+        const credential = await createUserWithEmailAndPassword(tempAuth, email, password);
+        newUser = credential.user;
+      } catch (err) {
+        if (err.code === "auth/email-already-in-use") {
+          throw new Error("Email already exists");
+        }
+        throw new Error(err.message || "Failed to create user account.");
+      }
+
+      // Update new user profile in Firebase Auth via temporary app
+      await updateProfile(newUser, { displayName });
+
+      // Internship date calculation
+      const now = new Date();
+      const internEnd = new Date(now);
+      internEnd.setMonth(internEnd.getMonth() + 3);
+
+      // Create Firestore document
+      await setDoc(doc(db, "users", newUser.uid), {
+        uid:              newUser.uid,
+        email,
+        displayName,
+        employeeId:       finalEmployeeId,
+        role,
+        department:       department,
+        designation:      designation,
+        phone:            "",
+        joinDate:         serverTimestamp(),
+        managerId:        role === "employee" ? (teamId || null) : null,
+        teamId:           role === "employee" ? (teamId || null) : null,
+        employmentType:   isIntern ? "intern" : "full-time",
+        ...(isIntern ? {
+          internshipStartDate: now.toISOString().split("T")[0],
+          internshipEndDate:   internEnd.toISOString().split("T")[0],
+          internshipStatus:    "active",
+        } : {}),
+        leaveBalance:     { ...defaultLeave },
+        leaveEntitlement: { ...defaultLeave },
+        isActive:         true,
+        createdAt:        serverTimestamp(),
+        updatedAt:        serverTimestamp(),
+      });
+
+      return newUser;
+    } finally {
+      if (tempApp) {
+        try {
+          await deleteApp(tempApp);
+        } catch (e) {
+          console.error("Error deleting tempApp:", e);
+        }
+      }
+    }
   }
 
   // ── Derived helpers ────────────────────────────────────────

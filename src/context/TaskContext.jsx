@@ -21,6 +21,7 @@ import {
   serverTimestamp,
 } from "firebase/firestore";
 import { db } from "../firebase/config";
+import { normalizeStatus } from "../hooks/useFirestore";
 
 const TaskContext = createContext(null);
 
@@ -46,7 +47,10 @@ export function TaskProvider({ children }) {
     const q = query(collection(db, "tasks"), orderBy("createdAt", "desc"));
 
     const unsub = onSnapshot(q, (snap) => {
-      setAllTasks(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setAllTasks(snap.docs.map((d) => {
+        const raw = d.data();
+        return { id: d.id, ...raw, status: normalizeStatus(raw.status) };
+      }));
       setAllTasksLoading(false);
     });
 
@@ -56,6 +60,7 @@ export function TaskProvider({ children }) {
   // ── Optimistic update functions ─────────────────────────
   const optimisticUpdateTaskStatus = useCallback(
     async (taskId, newStatus) => {
+      const normalizedStatus = normalizeStatus(newStatus);
       // Find the task in any loaded list and update it optimistically
       const task =
         allTasks.find((t) => t.id === taskId) ||
@@ -69,7 +74,7 @@ export function TaskProvider({ children }) {
       setAllTasks((prev) =>
         prev.map((t) =>
           t.id === taskId
-            ? { ...t, status: newStatus, updatedAt: serverTimestamp() }
+            ? { ...t, status: normalizedStatus, updatedAt: serverTimestamp() }
             : t,
         ),
       );
@@ -78,7 +83,7 @@ export function TaskProvider({ children }) {
       setTeamTasks((prev) =>
         prev.map((t) =>
           t.id === taskId
-            ? { ...t, status: newStatus, updatedAt: serverTimestamp() }
+            ? { ...t, status: normalizedStatus, updatedAt: serverTimestamp() }
             : t,
         ),
       );
@@ -87,16 +92,20 @@ export function TaskProvider({ children }) {
       setUserTasks((prev) =>
         prev.map((t) =>
           t.id === taskId
-            ? { ...t, status: newStatus, updatedAt: serverTimestamp() }
+            ? { ...t, status: normalizedStatus, updatedAt: serverTimestamp() }
             : t,
         ),
       );
 
       try {
-        await updateDoc(doc(db, "tasks", taskId), {
-          status: newStatus,
+        const updates = {
+          status: normalizedStatus,
           updatedAt: serverTimestamp(),
-        });
+        };
+        if (normalizedStatus === "COMPLETED") {
+          updates.completedAt = serverTimestamp();
+        }
+        await updateDoc(doc(db, "tasks", taskId), updates);
       } catch (error) {
         // Rollback on error
         setAllTasks((prev) => prev.map((t) => (t.id === taskId ? task : t)));
@@ -123,7 +132,10 @@ export function TaskProvider({ children }) {
     );
 
     const unsub = onSnapshot(q, (snap) => {
-      setTeamTasks(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setTeamTasks(snap.docs.map((d) => {
+        const raw = d.data();
+        return { id: d.id, ...raw, status: normalizeStatus(raw.status) };
+      }));
       setTeamTasksLoading(false);
     });
 
@@ -145,7 +157,10 @@ export function TaskProvider({ children }) {
     );
 
     const unsub = onSnapshot(q, (snap) => {
-      setUserTasks(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setUserTasks(snap.docs.map((d) => {
+        const raw = d.data();
+        return { id: d.id, ...raw, status: normalizeStatus(raw.status) };
+      }));
       setUserTasksLoading(false);
     });
 
@@ -160,7 +175,7 @@ export function TaskProvider({ children }) {
         setAllTasksHasMore(true);
       }
       setAllTasksLoading(true);
-
+ 
       let q = query(
         collection(db, "tasks"),
         orderBy("createdAt", "desc"),
@@ -173,7 +188,10 @@ export function TaskProvider({ children }) {
 
       try {
         const snap = await getDocs(q);
-        const data = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const data = snap.docs.map((d) => {
+          const raw = d.data();
+          return { id: d.id, ...raw, status: normalizeStatus(raw.status) };
+        });
         setAllTasks((prev) => (reset ? data : [...prev, ...data]));
         setAllTasksLastDoc(snap.docs[snap.docs.length - 1] || null);
         setAllTasksHasMore(snap.docs.length === 20);

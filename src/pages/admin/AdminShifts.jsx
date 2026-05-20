@@ -189,6 +189,36 @@ export default function AdminShifts() {
     [localAssignments],
   );
 
+  // ── Report computations ─────────────────────────────────
+  const allActiveUsers = useMemo(
+    () => users.filter((u) => u.isActive !== false),
+    [users],
+  );
+  const approvedAssignmentMap = useMemo(() => {
+    const map = {};
+    localAssignments
+      .filter((a) => a.status === "APPROVED")
+      .forEach((a) => { map[a.userId] = a; });
+    return map;
+  }, [localAssignments]);
+  const shiftWiseCounts = useMemo(() => {
+    const counts = {};
+    shifts.forEach((s) => { counts[s.id] = 0; });
+    Object.values(approvedAssignmentMap).forEach((a) => {
+      if (counts[a.shiftId] !== undefined) counts[a.shiftId]++;
+      else counts[a.shiftId] = 1;
+    });
+    return counts;
+  }, [shifts, approvedAssignmentMap]);
+  const assignedUsersList = useMemo(
+    () => allActiveUsers.filter((u) => approvedAssignmentMap[u.uid]),
+    [allActiveUsers, approvedAssignmentMap],
+  );
+  const unassignedUsersList = useMemo(
+    () => allActiveUsers.filter((u) => !approvedAssignmentMap[u.uid]),
+    [allActiveUsers, approvedAssignmentMap],
+  );
+
   // ── Shift form handlers ─────────────────────────────────
   function openAddShift() {
     setEditShift(null);
@@ -231,6 +261,17 @@ export default function AdminShifts() {
   async function handleShiftSubmit() {
     if (!shiftForm.name.trim() || !shiftForm.startTime || !shiftForm.endTime) {
       setShiftError("Name, start time and end time are required.");
+      return;
+    }
+    // Client-side duplicate timing check
+    const isDuplicateTiming = shifts.some(
+      (s) =>
+        s.startTime === shiftForm.startTime &&
+        s.endTime === shiftForm.endTime &&
+        (!editShift || s.id !== editShift.id),
+    );
+    if (isDuplicateTiming) {
+      setShiftError("❌ Shift already exists for selected timings.");
       return;
     }
     setShiftSaving(true);
@@ -503,6 +544,17 @@ export default function AdminShifts() {
           <span>
             Pending Requests ({pendingRequests.length})
           </span>
+        </>
+      ),
+    },
+    {
+      key: "report",
+      label: (
+        <>
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" width="18" height="18">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 0 1 3 19.875v-6.75ZM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V8.625ZM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V4.125Z" />
+          </svg>
+          <span>Assignment Report</span>
         </>
       ),
     },
@@ -1070,6 +1122,130 @@ export default function AdminShifts() {
                           </button>
                         </div>
                       </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+      {/* ── TAB: ASSIGNMENT REPORT ── */}
+      {activeTab === "report" && (
+        <>
+          {/* Summary KPIs */}
+          <div className="kpi-grid" style={{ marginTop: "1rem", marginBottom: "1.5rem" }}>
+            <div className="kpi-card kpi-card--green">
+              <div className="kpi-body">
+                <span className="kpi-value">{assignedUsersList.length}</span>
+                <span className="kpi-label">Assigned</span>
+              </div>
+            </div>
+            <div className="kpi-card kpi-card--red">
+              <div className="kpi-body">
+                <span className="kpi-value">{unassignedUsersList.length}</span>
+                <span className="kpi-label">Unassigned</span>
+              </div>
+            </div>
+            <div className="kpi-card kpi-card--blue">
+              <div className="kpi-body">
+                <span className="kpi-value">{allActiveUsers.length}</span>
+                <span className="kpi-label">Total Users</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Shift-wise count */}
+          <h3 style={{ fontSize: "0.9rem", fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.75rem" }}>
+            Shift-wise Employee Count
+          </h3>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "0.75rem", marginBottom: "1.5rem" }}>
+            {shifts.length === 0 ? (
+              <div className="card-empty">No shifts defined.</div>
+            ) : shifts.map((s) => {
+              const typeInfo = SHIFT_TYPES.find((t) => t.value === s.type) || SHIFT_TYPES[3];
+              return (
+                <div key={s.id} style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "var(--radius)", padding: "1rem" }}>
+                  <div style={{ fontWeight: 700 }}>{s.name}</div>
+                  <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>{fmt12(s.startTime)} → {fmt12(s.endTime)}</div>
+                  <div style={{ marginTop: "0.5rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                    <span className={`status-pill status-pill--${typeInfo.color}`}>{typeInfo.label}</span>
+                    <span style={{ fontWeight: 700, fontSize: "1.2rem", color: "var(--primary)" }}>{shiftWiseCounts[s.id] || 0}</span>
+                    <span style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>employees</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Assigned Employees */}
+          <h3 style={{ fontSize: "0.9rem", fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.75rem" }}>
+            Assigned Employees
+          </h3>
+          {assignedUsersList.length === 0 ? (
+            <div className="card-empty" style={{ marginBottom: "1.5rem" }}>No employees assigned yet.</div>
+          ) : (
+            <div className="data-table-wrap" style={{ marginBottom: "1.5rem" }}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>#</th><th>Employee</th><th>ID</th><th>Department</th><th>Role</th><th>Shift</th><th>Timing</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {assignedUsersList.map((u, idx) => {
+                    const asgn = approvedAssignmentMap[u.uid];
+                    const sh = shifts.find((s) => s.id === asgn?.shiftId);
+                    return (
+                      <tr key={u.uid}>
+                        <td style={{ color: "var(--text-muted)", fontSize: "0.8rem" }}>{idx + 1}</td>
+                        <td>
+                          <div className="table-user-cell">
+                            <div className="table-avatar">{u.displayName?.slice(0, 2).toUpperCase()}</div>
+                            <div style={{ fontWeight: 600 }}>{u.displayName}</div>
+                          </div>
+                        </td>
+                        <td style={{ fontFamily: "var(--font-mono)", fontSize: "0.82rem" }}>{u.employeeId || "—"}</td>
+                        <td>{u.department || "—"}</td>
+                        <td><span className={`status-pill status-pill--${u.role === "admin" ? "purple" : u.role === "lead" ? "blue" : "green"}`}>{u.role}</span></td>
+                        <td style={{ fontWeight: 600 }}>{sh?.name || asgn?.shiftName || "—"}</td>
+                        <td style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>{fmt12(sh?.startTime || asgn?.shiftStart)} → {fmt12(sh?.endTime || asgn?.shiftEnd)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Unassigned Employees */}
+          <h3 style={{ fontSize: "0.9rem", fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.75rem" }}>
+            Unassigned Employees
+          </h3>
+          {unassignedUsersList.length === 0 ? (
+            <div className="card-empty">✅ All active employees have a shift assigned.</div>
+          ) : (
+            <div className="data-table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>#</th><th>Employee</th><th>ID</th><th>Department</th><th>Role</th><th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {unassignedUsersList.map((u, idx) => (
+                    <tr key={u.uid}>
+                      <td style={{ color: "var(--text-muted)", fontSize: "0.8rem" }}>{idx + 1}</td>
+                      <td>
+                        <div className="table-user-cell">
+                          <div className="table-avatar">{u.displayName?.slice(0, 2).toUpperCase()}</div>
+                          <div style={{ fontWeight: 600 }}>{u.displayName}</div>
+                        </div>
+                      </td>
+                      <td style={{ fontFamily: "var(--font-mono)", fontSize: "0.82rem" }}>{u.employeeId || "—"}</td>
+                      <td>{u.department || "—"}</td>
+                      <td><span className={`status-pill status-pill--${u.role === "admin" ? "purple" : u.role === "lead" ? "blue" : "green"}`}>{u.role}</span></td>
+                      <td><span className="status-pill status-pill--red">No Shift</span></td>
                     </tr>
                   ))}
                 </tbody>

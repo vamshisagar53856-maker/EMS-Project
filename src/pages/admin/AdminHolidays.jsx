@@ -42,6 +42,13 @@ function getTodayStr() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+// ── Utility: tomorrow as YYYY-MM-DD (min allowed holiday date) ──
+function getTomorrowStr() {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 // ── Utility: get current year ─────────────────────────────
 const CURRENT_YEAR = new Date().getFullYear();
 
@@ -105,6 +112,12 @@ export default function AdminHolidays() {
   async function handleSubmit() {
     if (!form.name.trim() || !form.date) {
       setError("Holiday name and date are required.");
+      return;
+    }
+    // Validate: date must be at least 1 day ahead
+    const today = getTodayStr();
+    if (form.date <= today) {
+      setError("❌ Holiday date must be at least 1 day ahead. Today and past dates are not allowed.");
       return;
     }
     setSaving(true);
@@ -314,10 +327,14 @@ export default function AdminHolidays() {
                 type="date"
                 className="form-input"
                 value={form.date}
+                min={getTomorrowStr()}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, date: e.target.value }))
                 }
               />
+              <p style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginTop: "0.25rem" }}>
+                📅 Must be at least 1 day ahead. Today &amp; past dates not allowed.
+              </p>
             </div>
 
             <div className="form-group">

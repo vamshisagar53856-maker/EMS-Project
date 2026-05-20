@@ -604,6 +604,16 @@ export async function isTodayHoliday(todayStr) {
 // TASK HOOKS
 // ────────────────────────────────────────────────────────────
 
+export function normalizeStatus(status) {
+  if (!status) return "PENDING";
+  const s = String(status).toUpperCase().trim();
+  if (s === "PENDING" || s === "TODO" || s === "TO DO") return "PENDING";
+  if (s === "IN_PROGRESS" || s === "IN PROGRESS" || s === "PROGRESS") return "IN_PROGRESS";
+  if (s === "COMPLETED" || s === "DONE" || s === "COMPLETE") return "COMPLETED";
+  if (s === "BLOCKED") return "BLOCKED";
+  return "PENDING"; // Fallback
+}
+
 /** Tasks assigned TO a specific employee. */
 export function useMyTasks(userId) {
   const [data, setData] = useState([]);
@@ -623,7 +633,10 @@ export function useMyTasks(userId) {
     );
 
     const unsub = onSnapshot(q, (snap) => {
-      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setData(snap.docs.map((d) => {
+        const raw = d.data();
+        return { id: d.id, ...raw, status: normalizeStatus(raw.status) };
+      }));
       setLoading(false);
     });
 
@@ -652,7 +665,10 @@ export function useTeamTasks(leadId) {
     );
 
     const unsub = onSnapshot(q, (snap) => {
-      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setData(snap.docs.map((d) => {
+        const raw = d.data();
+        return { id: d.id, ...raw, status: normalizeStatus(raw.status) };
+      }));
       setLoading(false);
     });
 
@@ -671,7 +687,10 @@ export function useAllTasks() {
     const q = query(collection(db, "tasks"), orderBy("createdAt", "desc"));
 
     const unsub = onSnapshot(q, (snap) => {
-      setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setData(snap.docs.map((d) => {
+        const raw = d.data();
+        return { id: d.id, ...raw, status: normalizeStatus(raw.status) };
+      }));
       setLoading(false);
     });
 
@@ -705,7 +724,7 @@ export async function createTask({
     teamId,
     department,
     priority: priority || "medium",
-    status: "pending",
+    status: "PENDING",
     deadline: Timestamp.fromDate(new Date(deadline)),
     completedAt: null,
     createdAt: serverTimestamp(),
@@ -714,8 +733,9 @@ export async function createTask({
 }
 
 export async function updateTaskStatus(taskId, status) {
-  const updates = { status, updatedAt: serverTimestamp() };
-  if (status === "done") updates.completedAt = serverTimestamp();
+  const normalized = normalizeStatus(status);
+  const updates = { status: normalized, updatedAt: serverTimestamp() };
+  if (normalized === "COMPLETED") updates.completedAt = serverTimestamp();
   await updateDoc(doc(db, "tasks", taskId), updates);
 }
 

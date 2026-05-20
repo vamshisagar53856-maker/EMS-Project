@@ -18,6 +18,9 @@ import {
   getTodaysMeetings,
   getMeetingState,
   isEmployeeVisible,
+  add30Minutes,
+  getDurationMins,
+  formatTimeStr,
 } from "../../utils/meetings";
 
 import {
@@ -114,12 +117,15 @@ export function AdminMeetings() {
     startDate: "",
     endDate: "",
     time: "",
+    endTime: "",
     meetLink: "",
     audience: "all",
     agenda: "",
     recurrenceType: "once",
     customDays: [],
   });
+
+  const [hasManuallyEditedEndTime, setHasManuallyEditedEndTime] = useState(false);
 
   const [saving, setSaving] = useState(false);
 
@@ -195,12 +201,36 @@ export function AdminMeetings() {
       return;
     }
 
+    if (!form.time) {
+      setMsg("❌ Start time is required.");
+      return;
+    }
+
+    if (!form.endTime) {
+      setMsg("❌ End time is required.");
+      return;
+    }
+
     // No past dates
     if (form.startDate < today) {
       setMsg(
         "❌ Start date cannot be in the past."
       );
 
+      return;
+    }
+
+    // Past meeting time validation for today
+    const now = new Date();
+    const curTimeStr = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    if (form.startDate === today && form.time < curTimeStr) {
+      setMsg("❌ Start time cannot be in the past.");
+      return;
+    }
+
+    // End Time must be after Start Time
+    if (form.endTime <= form.time) {
+      setMsg("❌ End time must be after start time.");
       return;
     }
 
@@ -231,6 +261,7 @@ export function AdminMeetings() {
     setMsg("");
 
     try {
+      const durationMins = getDurationMins(form.time, form.endTime);
       const base = {
         title: form.title,
 
@@ -242,6 +273,10 @@ export function AdminMeetings() {
           userProfile.displayName || "Admin",
 
         time: form.time,
+        startTime: form.time,
+        endTime: form.endTime,
+        durationMinutes: durationMins,
+        duration: durationMins,
 
         meetLink: form.meetLink || "",
 
@@ -312,12 +347,14 @@ export function AdminMeetings() {
         startDate: "",
         endDate: "",
         time: "",
+        endTime: "",
         meetLink: "",
         audience: "all",
         agenda: "",
         recurrenceType: "once",
         customDays: [],
       });
+      setHasManuallyEditedEndTime(false);
     } catch (err) {
       setMsg("❌ " + err.message);
     }
@@ -598,16 +635,42 @@ export function AdminMeetings() {
               )}
 
             {/* Time */}
-            <div className="form-group">
-              <label>Time *</label>
+            <div className="form-row">
+              <div className="form-group">
+                <label>Start Time *</label>
 
-              <input
-                name="time"
-                type="time"
-                value={form.time}
-                onChange={handleChange}
-                required
-              />
+                <input
+                  name="time"
+                  type="time"
+                  value={form.time}
+                  onChange={(e) => {
+                    const newTime = e.target.value;
+                    setForm((p) => {
+                      const updated = { ...p, time: newTime };
+                      if (!hasManuallyEditedEndTime) {
+                        updated.endTime = add30Minutes(newTime);
+                      }
+                      return updated;
+                    });
+                  }}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label>End Time *</label>
+
+                <input
+                  name="endTime"
+                  type="time"
+                  value={form.endTime}
+                  onChange={(e) => {
+                    setHasManuallyEditedEndTime(true);
+                    handleChange(e);
+                  }}
+                  required
+                />
+              </div>
             </div>
 
             {/* Link */}
@@ -818,7 +881,9 @@ export function AdminMeetings() {
                           />
                         </svg>
 
-                        {m.time}
+                        {formatTimeStr(m.startTime || m.time)}
+                        {m.endTime && ` - ${formatTimeStr(m.endTime)}`}
+                        {(m.durationMinutes || m.duration) ? ` (${m.durationMinutes || m.duration} mins)` : ""}
                       </span>
 
                       <span

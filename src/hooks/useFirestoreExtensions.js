@@ -102,6 +102,14 @@ export function isHoliday(dateStr, holidays) {
  * @param {{ name, date, type }} holiday
  */
 export async function createHoliday({ name, date, type = "public" }) {
+  // Validate: date must be strictly after today
+  const today = getTodayStr();
+  if (!date || date <= today) {
+    throw new Error(
+      "Holiday date must be at least 1 day ahead. Today and past dates are not allowed.",
+    );
+  }
+
   // Prevent duplicate dates
   const existing = await getDocs(
     query(collection(db, "holidays"), where("date", "==", date)),
@@ -127,6 +135,38 @@ export async function updateHoliday(holidayId, updates) {
 
 export async function deleteHoliday(holidayId) {
   await deleteDoc(doc(db, "holidays", holidayId));
+}
+
+/**
+ * useUpcomingHolidays — real-time listener returning only future holidays
+ * (strictly after today), sorted by date ascending.
+ */
+export function useUpcomingHolidays() {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const today = getTodayStr();
+    const q = query(
+      collection(db, "holidays"),
+      where("date", ">", today),
+      orderBy("date", "asc"),
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setData(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setLoading(false);
+      },
+      (err) => {
+        console.error("[useUpcomingHolidays]", err.code);
+        setLoading(false);
+      },
+    );
+    return unsub;
+  }, []);
+
+  return { data, loading };
 }
 
 // ────────────────────────────────────────────────────────────
@@ -274,6 +314,15 @@ export async function createShift({
   description = "",
   createdBy,
 }) {
+  // Duplicate timing check (same startTime + endTime)
+  const existingSnap = await getDocs(collection(db, "shifts"));
+  const duplicate = existingSnap.docs.some(
+    (d) => d.data().startTime === startTime && d.data().endTime === endTime,
+  );
+  if (duplicate) {
+    throw new Error("Shift already exists for selected timings.");
+  }
+
   await addDoc(collection(db, "shifts"), {
     name,
     startTime, // "HH:MM" 24h
@@ -579,7 +628,7 @@ export async function approveRemovalRequest(requestId, adminUid) {
     query(
       collection(db, "tasks"),
       where("assignedTo", "==", employeeUid),
-      where("status", "in", ["pending", "in_progress"]),
+      where("status", "in", ["pending", "in_progress", "PENDING", "IN_PROGRESS"]),
     ),
   );
   taskSnap.forEach((d) => {
