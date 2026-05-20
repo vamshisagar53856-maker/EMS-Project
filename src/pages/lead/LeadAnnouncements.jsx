@@ -1,11 +1,14 @@
 // src/pages/lead/LeadAnnouncements.jsx
-import React, { useState, useRef } from "react";
+import React, { useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { useLeadData } from "../../context/LeadContext";
 import {
   formatDate,
   formatTime,
 } from "../../hooks/useFirestore";
+import { db } from "../../firebase/config";
+import { LEAD_NAV } from "../../utils/navigation";
+import Layout from "../../components/common/Layout";
 import {
   doc,
   updateDoc,
@@ -14,34 +17,6 @@ import {
   addDoc,
   collection,
 } from "firebase/firestore";
-import {
-  ref as storageRef,
-  uploadBytes,
-  getDownloadURL,
-} from "firebase/storage";
-import { db, storage } from "../../firebase/config";
-import { LEAD_NAV } from "../../utils/navigation";
-import Layout from "../../components/common/Layout";
-
-const ACCEPT = "image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt";
-const MAX_MB = 10;
-
-function fileIcon(name = "") {
-  if (/\.(jpg|jpeg|png|gif|webp|svg)$/i.test(name)) return "🖼️";
-  if (/\.pdf$/i.test(name)) return "📄";
-  if (/\.(doc|docx)$/i.test(name)) return "📝";
-  if (/\.(xls|xlsx)$/i.test(name)) return "📊";
-  if (/\.(ppt|pptx)$/i.test(name)) return "📑";
-  return "📎";
-}
-
-async function uploadAttachment(file, announcementId) {
-  const path = `announcements/${announcementId}/${Date.now()}_${file.name}`;
-  const sRef = storageRef(storage, path);
-  await uploadBytes(sRef, file);
-  const url = await getDownloadURL(sRef);
-  return { name: file.name, url, type: file.type };
-}
 
 const priorityIcon = { high: "🔴", medium: "🟡", low: "🟢" };
 const emptyForm = { title: "", message: "", priority: "medium" };
@@ -53,8 +28,6 @@ export default function LeadAnnouncements() {
   const [form, setForm] = useState(emptyForm);
   const [msg, setMsg] = useState("");
   const [saving, setSaving] = useState(false);
-  const [files, setFiles] = useState([]);
-  const fileRef = useRef();
 
   const [expandedId, setExpandedId] = useState(null);
   const [deleting, setDeleting] = useState({});
@@ -64,14 +37,7 @@ export default function LeadAnnouncements() {
   const [editSaving, setEditSaving] = useState(false);
   const [editMsg, setEditMsg] = useState("");
 
-  function handleFileChange(e) {
-    const selected = Array.from(e.target.files || []);
-    const valid = selected.filter((f) => f.size <= MAX_MB * 1024 * 1024);
-    if (valid.length < selected.length) {
-      setMsg(`Some files exceeded ${MAX_MB}MB and were skipped.`);
-    }
-    setFiles((p) => [...p, ...valid]);
-  }
+  
 
   async function handlePost(e) {
     e.preventDefault();
@@ -88,20 +54,8 @@ export default function LeadAnnouncements() {
         updatedAt: serverTimestamp(),
       });
 
-      if (files.length > 0) {
-  const uploaded = await Promise.all(
-    files.map((f) => uploadAttachment(f, docRef.id))
-  );
-
-  await updateDoc(doc(db, "announcements", docRef.id), {
-    attachments: uploaded,
-    updatedAt: serverTimestamp(),
-  });
-}
-
       setMsg("✅ Posted successfully!");
       setForm(emptyForm);
-      setFiles([]);
     } catch (err) {
       setMsg("❌ " + err.message);
     }
@@ -195,37 +149,6 @@ export default function LeadAnnouncements() {
                 <option value="medium">🟡 Medium</option>
                 <option value="low">🟢 Low</option>
               </select>
-            </div>
-            <div className="form-group">
-              <label>Attachments (images / docs, max {MAX_MB} MB each)</label>
-              <div className="attachment-drop-zone" onClick={() => fileRef.current?.click()}>
-                <span>📎 Click to attach files</span>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  multiple
-                  accept={ACCEPT}
-                  style={{ display: "none" }}
-                  onChange={handleFileChange}
-                />
-              </div>
-              {files.length > 0 && (
-                <div className="attachment-preview-list">
-                  {files.map((f, i) => (
-                    <div key={i} className="attachment-chip">
-                      <span>{fileIcon(f.name)}</span>
-                      <span className="attachment-chip-name">{f.name}</span>
-                      <button
-                        type="button"
-                        className="attachment-chip-remove"
-                        onClick={() => setFiles((p) => p.filter((_, j) => j !== i))}
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
             <button type="submit" className="btn-primary" disabled={saving}>
               {saving ? "Posting…" : "Post Announcement"}
@@ -321,35 +244,6 @@ export default function LeadAnnouncements() {
     {a.message}
   </p>
 
-  {(a.attachments || []).length > 0 && (
-    <div className="attachment-list">
-      {a.attachments.map((att, i) => (
-        <a
-          key={i}
-          href={att.url}
-          target="_blank"
-          rel="noreferrer"
-          className={
-            att.type?.startsWith("image/")
-              ? ""
-              : "attachment-doc-chip"
-          }
-        >
-          {att.type?.startsWith("image/") ? (
-            <img
-              src={att.url}
-              alt={att.name}
-              className="attachment-thumb"
-            />
-          ) : (
-            <>
-              {fileIcon(att.name)} {att.name}
-            </>
-          )}
-        </a>
-      ))}
-    </div>
-  )}
 
   <div className="announcement-card-meta">
     <span>By {a.postedByName}</span>

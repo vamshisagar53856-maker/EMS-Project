@@ -63,7 +63,7 @@ function openPopup(title, data) {
           <p className="page-subtitle">{today}</p>
         </div>
         <div className="user-greeting">
-          <span>Hello, {userProfile?.displayName?.split(" ")[0]} 👋</span>
+          <span>Hello, {userProfile?.displayName?.split(" ")[0]} </span>
         </div>
       </div>
 

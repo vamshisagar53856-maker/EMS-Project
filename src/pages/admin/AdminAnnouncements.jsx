@@ -1,13 +1,7 @@
 // src/pages/admin/AdminAnnouncements.jsx
-// ============================================================
-// FEATURES ADDED:
-//   1. Image/doc attachment upload (Firebase Storage)
-//   2. Read tracking — eye icons show who has/hasn't seen it
-//   3. Edit announcement (title, message, priority, audience)
-//   4. Delete announcement
-// ============================================================
 
-import React, { useState, useRef } from "react";
+
+import React, { useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import {
   useAnnouncements,
@@ -15,40 +9,10 @@ import {
   useAllUsers,
   formatDate,
 } from "../../hooks/useFirestore";
-import {
-  doc,
-  updateDoc,
-  deleteDoc,
-  arrayUnion,
-  serverTimestamp,
-} from "firebase/firestore";
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
-import { db, storage } from "../../firebase/config";
+import { db } from "../../firebase/config";
 import { ADMIN_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 
-// ── Accepted file types ───────────────────────────────────
-const ACCEPT = "image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt";
-const MAX_MB = 10;
-
-// ── File icon helper ──────────────────────────────────────
-function fileIcon(name = "") {
-  if (/\.(jpg|jpeg|png|gif|webp|svg)$/i.test(name)) return "🖼️";
-  if (/\.pdf$/i.test(name)) return "📄";
-  if (/\.(doc|docx)$/i.test(name)) return "📝";
-  if (/\.(xls|xlsx)$/i.test(name)) return "📊";
-  if (/\.(ppt|pptx)$/i.test(name)) return "📑";
-  return "📎";
-}
-
-// ── Upload a single file to Storage, return { name, url, type } ──
-async function uploadAttachment(file, announcementId) {
-  const path = `announcements/${announcementId}/${Date.now()}_${file.name}`;
-  const storageRef = ref(storage, path);
-  await uploadBytes(storageRef, file);
-  const url = await getDownloadURL(storageRef);
-  return { name: file.name, url, type: file.type };
-}
 
 const priorityIcon = { high: "🔴", medium: "🟡", low: "🟢" };
 
@@ -66,10 +30,8 @@ export default function AdminAnnouncements() {
 
   // ── Create form state ─────────────────────────────────
   const [form, setForm]         = useState(emptyForm);
-  const [files, setFiles]       = useState([]);   // File[] pending upload
   const [saving, setSaving]     = useState(false);
   const [msg, setMsg]           = useState("");
-  const fileRef                 = useRef();
 
   // ── Edit state ────────────────────────────────────────
   const [editItem, setEditItem] = useState(null); // announcement doc
@@ -88,21 +50,6 @@ export default function AdminAnnouncements() {
     setForm((p) => ({ ...p, [e.target.name]: e.target.value }));
   }
 
-  function handleFileChange(e) {
-    const picked = Array.from(e.target.files || []).filter((f) => {
-      if (f.size > MAX_MB * 1024 * 1024) {
-        alert(`${f.name} exceeds ${MAX_MB} MB and was skipped.`);
-        return false;
-      }
-      return true;
-    });
-    setFiles((prev) => [...prev, ...picked]);
-    e.target.value = "";
-  }
-
-  function removeFile(idx) {
-    setFiles((prev) => prev.filter((_, i) => i !== idx));
-  }
 
   // ── Create ────────────────────────────────────────────
   async function handlePost(e) {
@@ -110,26 +57,15 @@ export default function AdminAnnouncements() {
     setSaving(true);
     setMsg("");
     try {
-      // 1. Create announcement doc first (we need its ID for storage path)
-      const { id: newId } = await postAnnouncement({
-        ...form,
-        postedBy:     userProfile.uid,
-        postedByName: userProfile.displayName,
-        teamId:       null,
-        attachments:  [],
-      });
-
-      // 2. Upload files and patch the doc
-      if (files.length > 0) {
-        const attachments = await Promise.all(
-          files.map((f) => uploadAttachment(f, newId))
-        );
-        await updateDoc(doc(db, "announcements", newId), { attachments });
-      }
-
+      await postAnnouncement({
+  ...form,
+  postedBy: userProfile.uid,
+  postedByName: userProfile.displayName,
+  teamId: null,
+});
+      
       setMsg("✅ Announcement posted!");
       setForm(emptyForm);
-      setFiles([]);
     } catch (err) {
       setMsg("❌ " + err.message);
     }
@@ -152,16 +88,6 @@ export default function AdminAnnouncements() {
     if (!editItem) return;
     setEditSaving(true);
     setEditMsg("");
-    try {
-      await updateDoc(doc(db, "announcements", editItem.id), {
-        ...editForm,
-        updatedAt: serverTimestamp(),
-      });
-      setEditMsg("✅ Updated!");
-      setTimeout(() => { setEditItem(null); setEditMsg(""); }, 900);
-    } catch (err) {
-      setEditMsg("❌ " + err.message);
-    }
     setEditSaving(false);
   }
 
@@ -169,11 +95,6 @@ export default function AdminAnnouncements() {
   async function handleDelete(id) {
     if (!window.confirm("Delete this announcement?")) return;
     setDeleting((d) => ({ ...d, [id]: true }));
-    try {
-      await deleteDoc(doc(db, "announcements", id));
-    } catch (err) {
-      console.error(err);
-    }
     setDeleting((d) => ({ ...d, [id]: false }));
   }
 
@@ -247,42 +168,6 @@ export default function AdminAnnouncements() {
                   <option value="employees">Employees Only</option>
                 </select>
               </div>
-            </div>
-
-            {/* ── Attachment picker ── */}
-            <div className="form-group">
-              <label>Attachments (images / docs, max {MAX_MB} MB each)</label>
-              <div
-                className="attachment-drop-zone"
-                onClick={() => fileRef.current?.click()}
-              >
-                <span>📎 Click to attach files</span>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  multiple
-                  accept={ACCEPT}
-                  style={{ display: "none" }}
-                  onChange={handleFileChange}
-                />
-              </div>
-              {files.length > 0 && (
-                <div className="attachment-preview-list">
-                  {files.map((f, i) => (
-                    <div key={i} className="attachment-chip">
-                      <span>{fileIcon(f.name)}</span>
-                      <span className="attachment-chip-name">{f.name}</span>
-                      <button
-                        type="button"
-                        className="attachment-chip-remove"
-                        onClick={() => removeFile(i)}
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
 
             <button type="submit" className="btn-primary" disabled={saving}>
@@ -365,32 +250,7 @@ export default function AdminAnnouncements() {
 
                     <p className="announcement-card-msg">{a.message}</p>
 
-                    {/* Attachments */}
-                    {(a.attachments || []).length > 0 && (
-                      <div className="attachment-list">
-                        {a.attachments.map((att, i) => (
-                          att.type?.startsWith("image/") ? (
-                            <a key={i} href={att.url} target="_blank" rel="noreferrer">
-                              <img
-                                src={att.url}
-                                alt={att.name}
-                                className="attachment-thumb"
-                              />
-                            </a>
-                          ) : (
-                            <a
-                              key={i}
-                              href={att.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="attachment-doc-chip"
-                            >
-                              {fileIcon(att.name)} {att.name}
-                            </a>
-                          )
-                        ))}
-                      </div>
-                    )}
+                    
 
                     <div className="announcement-card-meta">
                       <span>By {a.postedByName}</span>

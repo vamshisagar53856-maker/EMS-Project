@@ -225,7 +225,7 @@ export default function AdminAnalytics() {
 
       <div className="summary-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", marginBottom: "1.25rem" }}>
         <MetricCard
-          title="Active Employees"
+          title="Total Employees"
           value={activeEmployees.length}
           loading={loading}
         />

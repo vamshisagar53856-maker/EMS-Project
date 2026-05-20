@@ -778,9 +778,30 @@ export function AdminMeetings() {
                     }`}
                   >
                     <div className="meeting-card-header">
-                      <span className="meeting-card-title">
-                        {m.title}
-                      </span>
+                      <div
+  style={{
+    display: "flex",
+    alignItems: "center",
+    gap: "8px",
+  }}
+>
+  <span className="meeting-card-title">
+    {m.title}
+  </span>
+
+  {isInThisMeeting(m.id) && (
+    <span
+      style={{
+        width: "10px",
+        height: "10px",
+        borderRadius: "50%",
+        background: "#22c55e",
+        boxShadow: "0 0 8px #22c55e",
+        animation: "meetingPulse 1.5s infinite",
+      }}
+    />
+  )}
+</div>
 
                       <div
                         style={{

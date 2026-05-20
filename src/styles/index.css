@@ -4113,3 +4113,55 @@ textarea {
   object-fit: contain;
   border-radius: 10px;
 }
+
+.main-content::before,
+.layout-content::before,
+.page-content::before,
+.dashboard-page::before {
+  content: "";
+  position: fixed;
+
+  top: 0;
+  right: 0;
+
+  /* 50% of screen width */
+  width: 50vw;
+
+  /* full browser window height */
+  height: 100vh;
+
+  background-image: url("../../public/bg.png");
+
+  background-repeat: no-repeat;
+
+  /* align tree to right side */
+  background-position: right center;
+
+  /* increase tree size */
+  background-size: 90% 100%;
+
+  opacity: 0.04;
+
+  mix-blend-mode: multiply;
+
+  pointer-events: none;
+  z-index: 0;
+}
+
+
+@keyframes meetingPulse {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+
+  50% {
+    transform: scale(1.4);
+    opacity: 0.6;
+  }
+
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}

@@ -14,7 +14,6 @@ export default function AdminSettings() {
   const [form, setForm] = useState({
     orgName: "Samriddhi Anveshana",
     workHoursPerDay: 8,
-    lateThresholdMinutes: 15,
     financialYearStart: "April",
     leavePolicy: {
       casual: 12,
@@ -33,7 +32,6 @@ export default function AdminSettings() {
       setForm({
         orgName: settings.orgName || "Samriddhi Anveshana",
         workHoursPerDay: settings.workHoursPerDay || 8,
-        lateThresholdMinutes: settings.lateThresholdMinutes || 15,
         financialYearStart: settings.financialYearStart || "April",
         leavePolicy: settings.leavePolicy || {
           casual: 12,
@@ -47,23 +45,28 @@ export default function AdminSettings() {
   }, [settings]);
 
   function handleChange(e) {
-    const { name, value } = e.target;
-    if (name.startsWith("lp_")) {
-      const field = name.replace("lp_", "");
-      setForm((p) => ({
-        ...p,
-        leavePolicy: { ...p.leavePolicy, [field]: Number(value) },
-      }));
-    } else {
-      setForm((p) => ({
-        ...p,
-        [name]:
-          name === "workHoursPerDay" || name === "lateThresholdMinutes"
-            ? Number(value)
-            : value,
-      }));
-    }
+  const { name, value } = e.target;
+
+  if (name.startsWith("lp_")) {
+    const field = name.replace("lp_", "");
+
+    setForm((p) => ({
+      ...p,
+      leavePolicy: {
+        ...p.leavePolicy,
+        [field]: Number(value),
+      },
+    }));
+  } else {
+    setForm((p) => ({
+      ...p,
+      [name]:
+        name === "workHoursPerDay"
+          ? Number(value)
+          : value,
+    }));
   }
+}
 
   async function handleSave(e) {
     e.preventDefault();
@@ -144,17 +147,6 @@ export default function AdminSettings() {
                   onChange={handleChange}
                   min={1}
                   max={24}
-                />
-              </div>
-              <div className="form-group">
-                <label>Late Threshold (min after 9 AM)</label>
-                <input
-                  name="lateThresholdMinutes"
-                  type="number"
-                  value={form.lateThresholdMinutes}
-                  onChange={handleChange}
-                  min={0}
-                  max={120}
                 />
               </div>
             </div>
