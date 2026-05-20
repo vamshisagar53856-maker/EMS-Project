@@ -68,10 +68,39 @@ export function getStatusBadgeStyle(status) {
       label: "✗ Absent",
     },
     Holiday: {
-      backgroundColor: "#8b5cf6",
-      textColor: "white",
-      label: "🎉 Holiday",
-    },
+  backgroundColor: "#8b5cf6",
+  textColor: "white",
+  label: (
+    <span
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: "0.35rem",
+      }}
+    >
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        fill="none"
+        viewBox="0 0 24 24"
+        strokeWidth="1.5"
+        stroke="currentColor"
+        className="size-6"
+        style={{
+          width: "1rem",
+          height: "1rem",
+        }}
+      >
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9"
+        />
+      </svg>
+
+      Holiday
+    </span>
+  ),
+},
   };
 
   return styles[status] || styles.Absent;
