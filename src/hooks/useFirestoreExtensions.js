@@ -314,6 +314,10 @@ export async function createShift({
   description = "",
   createdBy,
 }) {
+  if (!name || !name.trim() || !startTime || !endTime) {
+    throw new Error("Shift name, start time, and end time are required.");
+  }
+
   // Duplicate timing check (same startTime + endTime)
   const existingSnap = await getDocs(collection(db, "shifts"));
   const duplicate = existingSnap.docs.some(
@@ -324,12 +328,12 @@ export async function createShift({
   }
 
   await addDoc(collection(db, "shifts"), {
-    name,
+    name: name.trim(),
     startTime, // "HH:MM" 24h
     endTime, // "HH:MM" 24h
-    type,
-    description,
-    createdBy,
+    type: type || "custom",
+    description: description || "",
+    createdBy: createdBy || "system",
     isActive: true,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -351,6 +355,10 @@ export async function deleteShift(shiftId) {
  * assignShift — assign a shift to an employee.
  * status: PENDING_ADMIN | APPROVED | REJECTED
  */
+/**
+ * assignShift — assign a shift to an employee.
+ * status: PENDING_ADMIN | APPROVED | REJECTED
+ */
 export async function assignShift({
   userId,
   employeeId,
@@ -363,38 +371,104 @@ export async function assignShift({
   assignedByRole,
   teamLeadId,
   status = "PENDING_ADMIN",
+  approvedBy = null,
+  reviewedBy = null,
 }) {
-  // We use a unique ID for each assignment request/record now to support workflow
-  // but we should ensure only one ACTIVE shift exists per user if needed.
-  // For simplicity and matching user req, we'll use a new doc for each assignment attempt.
-  await addDoc(collection(db, "shiftAssignments"), {
-    userId,
+  const batch = writeBatch(db);
+  const newAssignmentRef = doc(collection(db, "shiftAssignments"));
+
+  const payload = {
+    userId: userId || "",
     employeeId: employeeId || "",
     employeeName: employeeName || "",
-    shiftId,
-    shiftName,
+    shiftId: shiftId || "",
+    shiftName: shiftName || "",
     shiftStart: shiftStart || "",
     shiftEnd: shiftEnd || "",
-    assignedBy,
+    assignedBy: assignedBy || "",
     assignedByRole: assignedByRole || "",
     teamLeadId: teamLeadId || null,
-    status,
+    status: status || "PENDING_ADMIN",
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
-  });
+    assignedAt: serverTimestamp(),
+    approvedBy: approvedBy || (status === "APPROVED" ? assignedBy : ""),
+    reviewedBy: reviewedBy || (status === "APPROVED" ? assignedBy : ""),
+    reviewedAt: status === "APPROVED" ? serverTimestamp() : null,
+  };
+
+  // If approved, atomically delete all other assignments for this user
+  if (status === "APPROVED") {
+    const assignmentsQuery = query(
+      collection(db, "shiftAssignments"),
+      where("userId", "==", userId || "")
+    );
+    const assignmentsSnap = await getDocs(assignmentsQuery);
+    assignmentsSnap.forEach((d) => {
+      batch.delete(d.ref);
+    });
+  }
+
+  batch.set(newAssignmentRef, payload);
+  await batch.commit();
 }
 
 /**
  * reviewShiftAssignment — Admin action to approve/reject.
  */
-export async function reviewShiftAssignment(assignmentId, status, reviewedBy) {
+export async function reviewShiftAssignment(assignmentId, status, reviewedBy, approvedBy = null) {
   const ref = doc(db, "shiftAssignments", assignmentId);
-  await updateDoc(ref, {
-    status,
-    reviewedBy,
-    reviewedAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
+  const requestSnap = await getDoc(ref);
+  if (!requestSnap.exists()) {
+    throw new Error("Request document not found.");
+  }
+  const requestData = requestSnap.data();
+  const employeeUid = requestData.userId || "";
+
+  const batch = writeBatch(db);
+
+  if (status === "APPROVED") {
+    // 1. Update target request to APPROVED and fill structure completely
+    batch.update(ref, {
+      employeeId: requestData.employeeId || "",
+      shiftId: requestData.shiftId || "",
+      shiftName: requestData.shiftName || "",
+      assignedBy: requestData.assignedBy || "",
+      status: "APPROVED",
+      reviewedBy: reviewedBy || "Admin",
+      approvedBy: approvedBy || reviewedBy || "Admin",
+      reviewedAt: serverTimestamp(),
+      assignedAt: requestData.createdAt || serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    // 2. Delete all other assignments for this user
+    const assignmentsQuery = query(
+      collection(db, "shiftAssignments"),
+      where("userId", "==", employeeUid)
+    );
+    const assignmentsSnap = await getDocs(assignmentsQuery);
+    assignmentsSnap.forEach((d) => {
+      if (d.id !== assignmentId) {
+        batch.delete(d.ref);
+      }
+    });
+  } else {
+    // Just update the status and review details
+    batch.update(ref, {
+      employeeId: requestData.employeeId || "",
+      shiftId: requestData.shiftId || "",
+      shiftName: requestData.shiftName || "",
+      assignedBy: requestData.assignedBy || "",
+      status: status || "REJECTED",
+      reviewedBy: reviewedBy || "Admin",
+      approvedBy: approvedBy || reviewedBy || "Admin",
+      reviewedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  await batch.commit();
 }
 
 export async function removeShiftAssignment(assignmentId) {

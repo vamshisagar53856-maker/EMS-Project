@@ -135,13 +135,10 @@ export function EmployeeProvider({ children }) {
   useEffect(() => {
     // Query all active users, then filter client-side for all intern variants
     // (covers new "paid-intern"/"unpaid-intern" + legacy "intern" values)
-    const q = query(
-      collection(db, "users"),
-      where("isActive", "==", true),
-    );
+    const q = query(collection(db, "users"), where("isActive", "==", true));
 
     const unsub = onSnapshot(q, (snap) => {
-      const INTERN_TYPES = ["paid-intern", "unpaid-intern", "intern"];
+      const INTERN_TYPES = ["paid-intern(Fresher)", "unpaid-intern", "intern"];
       const interns = snap.docs
         .map((d) => ({ id: d.id, ...d.data() }))
         .filter((u) => INTERN_TYPES.includes(u.employmentType));
