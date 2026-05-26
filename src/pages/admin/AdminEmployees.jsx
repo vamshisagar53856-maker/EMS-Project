@@ -275,40 +275,7 @@ export default function AdminEmployees() {
     setCreating(false);
   }
 
-  async function toggleActive(user) {
-  const actionText = user.isActive ? "remove" : "activate";
 
-  const confirmAction = window.confirm(
-    `Are you sure you want to ${actionText} ${user.displayName}?`
-  );
-
-  if (!confirmAction) return;
-
-  try {
-    await updateDoc(doc(db, "users", user.uid), {
-      isActive: !user.isActive,
-      updatedAt: serverTimestamp(),
-    });
-
-    setCreateOk(
-      `✅ ${user.displayName} ${
-        user.isActive ? "removed" : "activated"
-      } successfully.`
-    );
-
-    setTimeout(() => {
-      setCreateOk("");
-    }, 3000);
-  } catch (err) {
-    setCreateErr(
-      err.message || "Failed to update employee status."
-    );
-
-    setTimeout(() => {
-      setCreateErr("");
-    }, 3000);
-  }
-}
 async function removeEmployee(user) {
   if (user.uid === userProfile?.uid) {
     setCreateErr("You cannot remove your own account.");
@@ -316,7 +283,7 @@ async function removeEmployee(user) {
   }
 
   const confirmDelete = window.confirm(
-    `Are you sure you want to permanently remove ${user.displayName}?`
+    `Are you sure you want to permanently Deactivate ${user.displayName}?`
   );
 
   if (!confirmDelete) return;
@@ -339,13 +306,13 @@ async function removeEmployee(user) {
     await setDoc(doc(db, "archived_users", user.uid), archiveData);
     await deleteDoc(doc(db, "users", user.uid));
 
-    setCreateOk(`✅ ${user.displayName} removed successfully.`);
+    setCreateOk(`✅ ${user.displayName} Deactivated successfully.`);
 
     setTimeout(() => {
       setCreateOk("");
     }, 3000);
   } catch (err) {
-    setCreateErr(err.message || "Failed to remove employee.");
+    setCreateErr(err.message || "Failed to deactivate employee.");
 
     setTimeout(() => {
       setCreateErr("");
@@ -512,7 +479,7 @@ async function deletePermanently(archivedUser) {
 
     try {
       await approveRemovalRequest(requestId, userProfile.uid);
-      setRemovalMsg(`✅ Employee removed successfully.`);
+      setRemovalMsg(`✅ Employee Deactivated successfully.`);
       // Auto-clear message after 3 seconds
       setTimeout(() => setRemovalMsg(""), 3000);
     } catch (err) {
@@ -1342,47 +1309,34 @@ async function deletePermanently(archivedUser) {
                     </span>
                   </td>
                   <td>
-                    <div className="action-btns">
-  <button
-    className="btn-ghost-sm"
-    onClick={() => setViewUser(u)}
-  >
-    View
-  </button>
+                    <div className="action-btns" style={{ display: "flex", gap: "0.5rem", alignItems: "center", justifyContent: "flex-start", flexWrap: "nowrap" }}>
+                      <button
+                        className="btn-ghost-sm"
+                        onClick={() => setViewUser(u)}
+                      >
+                        View
+                      </button>
 
-  <button
-    className="btn-ghost-sm"
-    onClick={() => openEdit(u)}
-  >
-    Edit
-  </button>
+                      <button
+                        className="btn-ghost-sm"
+                        onClick={() => openEdit(u)}
+                      >
+                        Edit
+                      </button>
 
-  <button
-  className="btn-danger-sm"
-  onClick={() => removeEmployee(u)}
-  disabled={u.uid === userProfile?.uid}
-  title={
-    u.uid === userProfile?.uid
-      ? "Cannot remove yourself"
-      : ""
-  }
->
-  Remove
-</button>
-
-  <button
-    className="btn-ghost-sm"
-    onClick={() => toggleActive(u)}
-    disabled={u.uid === userProfile?.uid}
-    title={
-      u.uid === userProfile?.uid
-        ? "Cannot deactivate yourself"
-        : ""
-    }
-  >
-    {u.isActive ? "Deactivate" : "Activate"}
-  </button>
-</div>
+                      <button
+                        className="btn-danger-sm"
+                        onClick={() => removeEmployee(u)}
+                        disabled={u.uid === userProfile?.uid}
+                        title={
+                          u.uid === userProfile?.uid
+                            ? "Cannot remove yourself"
+                            : ""
+                        }
+                      >
+                        Deactivate
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -1403,7 +1357,7 @@ async function deletePermanently(archivedUser) {
         <div className="form-card" style={{ marginTop: "2rem" }}>
           <h3 className="form-card-title">Past Members / Deleted Accounts</h3>
           <p className="text-muted mt-1" style={{ marginBottom: "1.5rem" }}>
-            History of removed employees. You can restore their accounts or permanently delete them.
+            History of Deactivated employees. You can restore their accounts or permanently delete them.
           </p>
           <div className="data-table-wrap">
             <table className="data-table">
@@ -1414,8 +1368,8 @@ async function deletePermanently(archivedUser) {
                   <th>Email</th>
                   <th>Department</th>
                   <th>Role</th>
-                  <th>Removed By</th>
-                  <th>Removed At</th>
+                  <th>Deactivated By</th>
+                  <th>Deactivated At</th>
                   <th>Actions</th>
                 </tr>
               </thead>

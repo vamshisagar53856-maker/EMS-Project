@@ -19,6 +19,8 @@ import {
   removeShiftAssignment,
   reviewShiftAssignment,
 } from "../../hooks/useFirestoreExtensions";
+import { doc, getDoc } from "firebase/firestore";
+import { db } from "../../firebase/config";
 import { useAllUsers } from "../../hooks/useFirestore";
 import { ADMIN_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
@@ -42,7 +44,7 @@ const SHIFT_TYPES = [
   </svg>), color: "amber" },
   {
   value: "evening",
-  label: "Evening",
+  label: "Afternoon",
   icon: (
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -145,7 +147,7 @@ function fmt12(time24) {
 }
 
 export default function AdminShifts() {
-  const { userProfile } = useAuth();
+  const { userProfile, currentUser } = useAuth();
   const { data: shifts, loading: sLoad } = useShifts();
   const { data: assignments, loading: aLoad } = useAllShiftAssignments();
   const { data: users, loading: uLoad } = useAllUsers();
@@ -172,6 +174,7 @@ export default function AdminShifts() {
   const [assignState, setAssignState] = useState({}); // { userId: shiftId }
   const [assigning, setAssigning] = useState({});
   const [assignMsg, setAssignMsg] = useState(""); // success feedback
+  const [assignError, setAssignError] = useState(""); // error feedback
 
   useEffect(() => {
     setLocalAssignments(assignments);
@@ -274,6 +277,14 @@ export default function AdminShifts() {
       setShiftError("❌ Shift already exists for selected timings.");
       return;
     }
+
+    // Defensive check: ensure auth session exists and is loaded
+    const adminUid = currentUser?.uid || userProfile?.uid || userProfile?.id;
+    if (!adminUid) {
+      setShiftError("❌ Admin session missing or not loaded. Please log in again.");
+      return;
+    }
+
     setShiftSaving(true);
     setShiftError("");
     try {
@@ -283,7 +294,7 @@ export default function AdminShifts() {
           type: shiftForm.type,
           startTime: shiftForm.startTime,
           endTime: shiftForm.endTime,
-          description: shiftForm.description,
+          description: shiftForm.description || "",
         });
       } else {
         await createShift({
@@ -291,8 +302,8 @@ export default function AdminShifts() {
           type: shiftForm.type,
           startTime: shiftForm.startTime,
           endTime: shiftForm.endTime,
-          description: shiftForm.description,
-          createdBy: userProfile?.uid,
+          description: shiftForm.description || "",
+          createdBy: adminUid || "system",
         });
       }
       setShowShiftForm(false);
@@ -324,10 +335,30 @@ export default function AdminShifts() {
     if (!shiftId) return;
 
     const shift = shifts.find((s) => s.id === shiftId);
-    if (!shift || !userProfile?.uid) return;
+    if (!shift) return;
 
     setAssigning((a) => ({ ...a, [userId]: true }));
+    setAssignMsg("");
+    setAssignError("");
+
     try {
+      if (!userProfile?.uid) {
+        throw new Error("Admin session not found. Please log in again.");
+      }
+
+      const adminRef = doc(db, "users", userProfile.uid);
+      const adminSnap = await getDoc(adminRef);
+      if (!adminSnap.exists()) {
+        throw new Error("Admin profile not found in database.");
+      }
+      const adminData = adminSnap.data();
+      if (adminData.role !== "admin") {
+        throw new Error("Unauthorized. Only administrators can assign shifts.");
+      }
+
+      // Safe fallback admin mapping
+      const adminIdentifier = adminData.fullName || adminData.displayName || adminData.email || userProfile.uid || "Admin";
+
       // Admin to Lead is AUTO-APPROVED
       await assignShift({
         userId,
@@ -341,24 +372,69 @@ export default function AdminShifts() {
         assignedByRole: "admin",
         teamLeadId: null,
         status: "APPROVED",
+        approvedBy: adminIdentifier,
+        reviewedBy: adminIdentifier,
       });
+
       setAssignState((s) => ({ ...s, [userId]: "" }));
       setAssignMsg(`Shift "${shift.name}" assigned to ${userName}.`);
       setTimeout(() => setAssignMsg(""), 4000);
     } catch (err) {
       console.error("[AdminShifts] assign error:", err);
+      setAssignError(err.message || "Failed to assign shift.");
+      setTimeout(() => setAssignError(""), 4000);
     }
     setAssigning((a) => ({ ...a, [userId]: false }));
   }
 
   async function handleReview(assignmentId, status) {
     setAssigning((a) => ({ ...a, [assignmentId]: true }));
+    setAssignMsg("");
+    setAssignError("");
+
     try {
-      await reviewShiftAssignment(assignmentId, status, userProfile.uid);
+      if (!userProfile?.uid) {
+        throw new Error("Admin session not found. Please log in again.");
+      }
+
+      const adminRef = doc(db, "users", userProfile.uid);
+      const adminSnap = await getDoc(adminRef);
+      if (!adminSnap.exists()) {
+        throw new Error("Admin profile not found in database.");
+      }
+      const adminData = adminSnap.data();
+      if (adminData.role !== "admin") {
+        throw new Error("Unauthorized. Only administrators can review shift assignments.");
+      }
+
+      const requestRef = doc(db, "shiftAssignments", assignmentId);
+      const requestSnap = await getDoc(requestRef);
+      if (!requestSnap.exists()) {
+        throw new Error("The request document no longer exists.");
+      }
+      const requestData = requestSnap.data();
+
+      if (status === "APPROVED") {
+        const shiftId = requestData.shiftId;
+        if (!shiftId) {
+          throw new Error("Requested shift ID is missing in the request.");
+        }
+        const shiftRef = doc(db, "shifts", shiftId);
+        const shiftSnap = await getDoc(shiftRef);
+        if (!shiftSnap.exists()) {
+          throw new Error("The requested shift no longer exists in database.");
+        }
+      }
+
+      const adminIdentifier = adminData.fullName || adminData.displayName || adminData.email || userProfile.uid || "Admin";
+
+      await reviewShiftAssignment(assignmentId, status, adminIdentifier, adminIdentifier);
       setAssignMsg(`Shift request ${status.toLowerCase()} successfully.`);
       setTimeout(() => setAssignMsg(""), 4000);
     } catch (err) {
       console.error("[AdminShifts] review error:", err);
+      setAssignError(err.message || "Failed to review shift assignment.");
+      setTimeout(() => setAssignError(""), 4000);
     }
     setAssigning((a) => ({ ...a, [assignmentId]: false }));
   }
@@ -468,6 +544,41 @@ export default function AdminShifts() {
   </div>
 
 </div>
+
+      {/* Messages */}
+      {assignMsg && (
+        <div
+          style={{
+            background: "var(--green-bg)",
+            color: "var(--green-text)",
+            border: "1px solid var(--green)",
+            borderRadius: "var(--radius)",
+            padding: "0.65rem 1rem",
+            fontSize: "0.85rem",
+            marginTop: "1rem",
+            marginBottom: "0.5rem",
+          }}
+        >
+          ✅ {assignMsg}
+        </div>
+      )}
+      {assignError && (
+        <div
+          style={{
+            background: "#fee2e2",
+            color: "#991b1b",
+            border: "1px solid #f87171",
+            borderRadius: "var(--radius)",
+            padding: "0.65rem 1rem",
+            fontSize: "0.85rem",
+            marginTop: "1rem",
+            marginBottom: "0.5rem",
+          }}
+        >
+          ❌ {assignError}
+        </div>
+      )}
+
       {/* Tab bar */}
       <div className="att-tab-bar">
   {[
@@ -940,23 +1051,6 @@ export default function AdminShifts() {
       {/* ── TAB: ASSIGN TO EMPLOYEES ── */}
       {activeTab === "assign" && (
         <>
-          {/* Success feedback */}
-          {assignMsg && (
-            <div
-              style={{
-                background: "var(--green-bg)",
-                color: "var(--green-text)",
-                border: "1px solid var(--green)",
-                borderRadius: "var(--radius)",
-                padding: "0.65rem 1rem",
-                fontSize: "0.85rem",
-                marginTop: "1rem",
-                marginBottom: "0.5rem",
-              }}
-            >
-              ✅ {assignMsg}
-            </div>
-          )}
           {uLoad || aLoad || sLoad ? (
             <div className="card-loading">Loading…</div>
           ) : leadsOnly.length === 0 ? (
