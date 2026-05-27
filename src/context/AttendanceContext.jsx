@@ -18,6 +18,7 @@ import {
   startAfter,
   Timestamp,
   addDoc,
+  setDoc,
   updateDoc,
   doc,
   serverTimestamp,
@@ -102,8 +103,9 @@ export function AttendanceProvider({ children }) {
         : 0;
 
       // Create optimistic record
+      const docId = `${userId}_${today}`;
       const optimisticRecord = {
-        id: `temp-${Date.now()}`, // Temporary ID
+        id: docId,
         userId: userId,
         employeeId: userProfile.employeeId || "",
         displayName: userProfile.displayName || "",
@@ -128,7 +130,7 @@ export function AttendanceProvider({ children }) {
 
       try {
         // Perform Firebase operation
-        await addDoc(collection(db, "attendance"), {
+        await setDoc(doc(db, "attendance", docId), {
           userId: userId,
           employeeId: userProfile.employeeId || "",
           displayName: userProfile.displayName || "",
