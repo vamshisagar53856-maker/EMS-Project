@@ -13,6 +13,8 @@ import {
 } from "../../hooks/useFirestoreExtensions";
 import { useShiftValidation } from "../../hooks/useShiftValidation";
 import { useAttendance } from "../../context/AttendanceContext";
+import { doc, updateDoc, serverTimestamp, Timestamp } from "firebase/firestore";
+import { db } from "../../firebase/config";
 
 // ── Helpers ───────────────────────────────────────────────
 function fmt12(time24) {
@@ -210,19 +212,89 @@ export default function AttendanceCard({ userId, userProfile }) {
     return () => clearInterval(interval);
   }, [todayAtt?.breaks]);
 
-  // ── Live hours worked ────────────────────────────────────
+  // ── Live hours worked & Auto Checkout ────────────────────────────────────
   const [liveHours, setLiveHours] = useState(0);
   useEffect(() => {
     if (todayAtt?.checkIn && !todayAtt?.checkOut) {
       const interval = setInterval(() => {
-        setLiveHours(calcHours(todayAtt.checkIn.toDate(), new Date()));
+        const now = new Date();
+        const checkInDate = todayAtt.checkIn.toDate();
+        
+        // Calculate shiftEnd relative to checkInDate
+        const [sh, sm] = shiftStartTime.split(":").map(Number);
+        const [eh, em] = shiftEndTime.split(":").map(Number);
+        const shiftEnd = new Date(checkInDate);
+        shiftEnd.setHours(eh, em, 0, 0);
+        if (eh < sh || (eh === sh && em < sm)) {
+          shiftEnd.setDate(shiftEnd.getDate() + 1);
+        }
+
+        if (now > shiftEnd) {
+          handleAutoCheckOut(shiftEnd);
+        } else {
+          setLiveHours(calcHours(checkInDate, now));
+        }
       }, 60000); // update every minute
-      setLiveHours(calcHours(todayAtt.checkIn.toDate(), new Date()));
+
+      const now = new Date();
+      const checkInDate = todayAtt.checkIn.toDate();
+      const [sh, sm] = shiftStartTime.split(":").map(Number);
+      const [eh, em] = shiftEndTime.split(":").map(Number);
+      const shiftEnd = new Date(checkInDate);
+      shiftEnd.setHours(eh, em, 0, 0);
+      if (eh < sh || (eh === sh && em < sm)) {
+        shiftEnd.setDate(shiftEnd.getDate() + 1);
+      }
+
+      if (now > shiftEnd) {
+        handleAutoCheckOut(shiftEnd);
+      } else {
+        setLiveHours(calcHours(checkInDate, now));
+      }
+
       return () => clearInterval(interval);
     } else {
       setLiveHours(todayAtt?.hoursWorked || 0);
     }
-  }, [todayAtt?.checkIn, todayAtt?.checkOut, todayAtt?.hoursWorked]);
+  }, [todayAtt?.checkIn, todayAtt?.checkOut, todayAtt?.hoursWorked, shiftStartTime, shiftEndTime]);
+
+  async function handleAutoCheckOut(shiftEnd) {
+    if (checking || !todayAtt || todayAtt.checkOut) return;
+    setChecking(true);
+    setAttErr("");
+    try {
+      const nowTs = Timestamp.fromDate(shiftEnd);
+      const msWorked = shiftEnd - todayAtt.checkIn.toDate();
+      let hoursWorked = Math.round((msWorked / 3_600_000) * 100) / 100;
+      if (hoursWorked < 0) hoursWorked = 0;
+
+      let updatedBreaks = [...(todayAtt.breaks || [])];
+      const activeBreakIdx = updatedBreaks.findIndex((b) => !b.endTime);
+      if (activeBreakIdx !== -1) {
+        const activeBreak = updatedBreaks[activeBreakIdx];
+        const breakStart = activeBreak.startTime.toDate();
+        const endBreakTime = shiftEnd < breakStart ? breakStart : shiftEnd;
+        const msDuration = endBreakTime - breakStart;
+        const durationMins = Math.round(msDuration / 60000);
+        updatedBreaks[activeBreakIdx] = {
+          ...activeBreak,
+          endTime: Timestamp.fromDate(endBreakTime),
+          duration: durationMins > 0 ? durationMins : 0,
+        };
+      }
+
+      await updateDoc(doc(db, "attendance", todayAtt.id), {
+        breaks: updatedBreaks,
+        checkOut: nowTs,
+        hoursWorked,
+        status: "auto-checked-out",
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      console.error("Auto checkout failed:", err.message);
+    }
+    setChecking(false);
+  }
 
   // ── Handlers ─────────────────────────────────────────────
   async function handleCheckIn() {
@@ -642,8 +714,7 @@ export default function AttendanceCard({ userId, userProfile }) {
                   breakStarting === key ||
                   isOnLeave ||
                   isHoliday ||
-                  isWeekend ||
-                  (!isAdmin && !shiftStatus.isDuringShift);
+                  isWeekend;
                 return (
                   <button
                     key={key}

@@ -44,7 +44,7 @@ const SHIFT_TYPES = [
   </svg>), color: "amber" },
   {
   value: "evening",
-  label: "Afternoon",
+  label: "Evening",
   icon: (
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -147,7 +147,7 @@ function fmt12(time24) {
 }
 
 export default function AdminShifts() {
-  const { userProfile, currentUser } = useAuth();
+  const { userProfile } = useAuth();
   const { data: shifts, loading: sLoad } = useShifts();
   const { data: assignments, loading: aLoad } = useAllShiftAssignments();
   const { data: users, loading: uLoad } = useAllUsers();
@@ -277,14 +277,6 @@ export default function AdminShifts() {
       setShiftError("❌ Shift already exists for selected timings.");
       return;
     }
-
-    // Defensive check: ensure auth session exists and is loaded
-    const adminUid = currentUser?.uid || userProfile?.uid || userProfile?.id;
-    if (!adminUid) {
-      setShiftError("❌ Admin session missing or not loaded. Please log in again.");
-      return;
-    }
-
     setShiftSaving(true);
     setShiftError("");
     try {
@@ -294,7 +286,7 @@ export default function AdminShifts() {
           type: shiftForm.type,
           startTime: shiftForm.startTime,
           endTime: shiftForm.endTime,
-          description: shiftForm.description || "",
+          description: shiftForm.description,
         });
       } else {
         await createShift({
@@ -302,8 +294,8 @@ export default function AdminShifts() {
           type: shiftForm.type,
           startTime: shiftForm.startTime,
           endTime: shiftForm.endTime,
-          description: shiftForm.description || "",
-          createdBy: adminUid || "system",
+          description: shiftForm.description,
+          createdBy: userProfile?.uid,
         });
       }
       setShowShiftForm(false);

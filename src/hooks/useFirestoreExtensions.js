@@ -314,10 +314,6 @@ export async function createShift({
   description = "",
   createdBy,
 }) {
-  if (!name || !name.trim() || !startTime || !endTime) {
-    throw new Error("Shift name, start time, and end time are required.");
-  }
-
   // Duplicate timing check (same startTime + endTime)
   const existingSnap = await getDocs(collection(db, "shifts"));
   const duplicate = existingSnap.docs.some(
@@ -328,12 +324,12 @@ export async function createShift({
   }
 
   await addDoc(collection(db, "shifts"), {
-    name: name.trim(),
+    name,
     startTime, // "HH:MM" 24h
     endTime, // "HH:MM" 24h
-    type: type || "custom",
-    description: description || "",
-    createdBy: createdBy || "system",
+    type,
+    description,
+    createdBy,
     isActive: true,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),

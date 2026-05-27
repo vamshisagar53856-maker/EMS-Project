@@ -52,7 +52,9 @@ export default function AdminDashboard() {
   // ── Stats Calculation ───────────────────────
   const employees = users.filter((u) => u.isActive);
 
-  const present = attendance.filter((a) => a.status === "present");
+  const present = attendance.filter((a) => a.status === "present" || a.status === "active" || a.status === "completed" || a.status === "on-break" || a.status === "checked-out");
+
+  
 
   const onLeaveCount = countOnLeaveToday(leaveRequests);
 

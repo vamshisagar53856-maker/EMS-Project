@@ -10,6 +10,7 @@ import {
   formatDate,
 } from "../../hooks/useFirestore";
 import { db } from "../../firebase/config";
+import { doc, updateDoc, deleteDoc, serverTimestamp } from "firebase/firestore";
 import { ADMIN_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 
@@ -88,6 +89,19 @@ export default function AdminAnnouncements() {
     if (!editItem) return;
     setEditSaving(true);
     setEditMsg("");
+    try {
+      await updateDoc(doc(db, "announcements", editItem.id), {
+        ...editForm,
+        updatedAt: serverTimestamp(),
+      });
+      setEditMsg("✅ Updated successfully!");
+      setTimeout(() => {
+        setEditItem(null);
+        setEditMsg("");
+      }, 900);
+    } catch (err) {
+      setEditMsg("❌ " + err.message);
+    }
     setEditSaving(false);
   }
 
@@ -95,6 +109,11 @@ export default function AdminAnnouncements() {
   async function handleDelete(id) {
     if (!window.confirm("Delete this announcement?")) return;
     setDeleting((d) => ({ ...d, [id]: true }));
+    try {
+      await deleteDoc(doc(db, "announcements", id));
+    } catch (err) {
+      console.error(err);
+    }
     setDeleting((d) => ({ ...d, [id]: false }));
   }
 
