@@ -18,6 +18,7 @@ import {
   LeaveSummaryWidget,
 } from "../../components/analytics/AnalyticsWidgets";
 import { useShifts, useAllShiftAssignments } from "../../hooks/useFirestoreExtensions";
+import { isPresent } from "../../utils/attendanceStatus";
 
 function formatDateKey(date) {
   const yy = date.getFullYear();
@@ -83,7 +84,7 @@ export default function AdminAnalytics() {
     return weekDays.map((day) => {
       const dailyRecords = attendance.filter((item) => item.date === day.iso);
       const present = dailyRecords.filter(
-        (item) => item.mode !== "remote" && item.status === "present",
+        (item) => item.mode !== "remote" && isPresent(item),
       ).length;
       const remote = dailyRecords.filter(
         (item) => item.mode === "remote",
@@ -123,7 +124,7 @@ export default function AdminAnalytics() {
         (item) =>
           item.date === formatDateKey(today) &&
           deptEmployees.some((employee) => employee.uid === item.userId) &&
-          (item.status === "present" || item.mode === "remote"),
+          (isPresent(item) || item.mode === "remote"),
       ).length;
       return {
         department,
@@ -188,7 +189,7 @@ export default function AdminAnalytics() {
 
   const workforceStats = useMemo(() => {
     const total = activeEmployees.length;
-    const active = attendance.filter(a => a.date === formatDateKey(today) && (a.status === "present" || a.mode === "remote")).length;
+    const active = attendance.filter(a => a.date === formatDateKey(today) && (isPresent(a) || a.mode === "remote")).length;
     const leave = leaveRequests.filter(r => r.status === "approved" && r.fromDate <= formatDateKey(today) && r.toDate >= formatDateKey(today)).length;
     const remote = attendance.filter(a => a.date === formatDateKey(today) && a.mode === "remote").length;
     return { total, active, leave, remote };

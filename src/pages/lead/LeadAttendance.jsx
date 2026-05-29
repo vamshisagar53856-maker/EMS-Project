@@ -12,6 +12,7 @@ import {
 import { useLeadData } from "../../context/LeadContext";
 import { LEAD_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
+import { isPresent, isWorking, isCheckedOut } from "../../utils/attendanceStatus";
 
 // ── Shared attachment helpers (same as AdminAnnouncements) ──
 // ──────────────────────────────────────────────────────────────
@@ -72,11 +73,11 @@ export function LeadAttendance() {
     switch (filter) {
       case "present":
         return (
-          row.status === "present" &&
+          isPresent(row) &&
           !(row.breaks || []).find((b) => !b.endTime)
         );
       case "absent":
-        return row.status === "absent";
+        return !isPresent(row);
       case "onleave":
         return false; // Would need leave data integration
       default:
@@ -98,7 +99,7 @@ export function LeadAttendance() {
             {
               teamAtt.filter(
                 (a) =>
-                  a.status === "present" &&
+                  isPresent(a) &&
                   !(a.breaks || []).find((b) => !b.endTime),
               ).length
             }
@@ -154,18 +155,18 @@ export function LeadAttendance() {
                     : activeBreak.breakType === "tea1"
                       ? "On Tea 1"
                       : "On Tea 2"
-                  : r.status === "present"
+                  : isWorking(r)
                     ? "Working"
-                    : r.status === "checked-out"
-                      ? "Completed"
+                    : isCheckedOut(r)
+                      ? (r.status === "AUTO-CHECKED-OUT" || r.status === "auto-checked-out" ? "Auto Checked-Out" : "Completed")
                       : r.status;
                 const statusColor = activeBreak
                   ? "amber"
-                  : r.status === "present"
+                  : isWorking(r)
                     ? "green"
-                    : r.status === "absent"
+                    : !isPresent(r)
                       ? "red"
-                      : r.status === "checked-out"
+                      : isCheckedOut(r)
                         ? "blue"
                         : "gray";
                 return (

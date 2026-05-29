@@ -15,6 +15,7 @@ import {
   LEAD_NAV,
   EMPLOYEE_NAV,
 } from "../../utils/navigation";
+import { isPresent, isWorking, isCheckedOut } from "../../utils/attendanceStatus";
 
 export default function MyAttendance() {
   const { userProfile } = useAuth();
@@ -154,9 +155,15 @@ export default function MyAttendance() {
 
     // Status Filter
     if (statusFilter !== "all") {
-      att = att.filter(
-        (a) => a.status === statusFilter
-      );
+      if (statusFilter === "present") {
+        att = att.filter((a) => isPresent(a) && !isCheckedOut(a));
+      } else if (statusFilter === "absent") {
+        att = att.filter((a) => !isPresent(a));
+      } else if (statusFilter === "checked-out") {
+        att = att.filter(isCheckedOut);
+      } else {
+        att = att.filter((a) => a.status === statusFilter);
+      }
     }
 
     // Search Filter
@@ -220,11 +227,7 @@ export default function MyAttendance() {
         rate: 0,
       };
 
-    const presentDays = att.filter(
-      (a) =>
-        a.status === "present" ||
-        a.status === "checked-out"
-    ).length;
+    const presentDays = att.filter(isPresent).length;
 
     const approvedLeaves = lv.filter(
       (l) => l.status === "approved"
@@ -698,15 +701,16 @@ export default function MyAttendance() {
                       <td>
                         <span
                           className={`status-pill status-pill--${
-                            a.status ===
-                              "present" ||
-                            a.status ===
-                              "checked-out"
+                            isWorking(a)
                               ? "green"
+                              : isCheckedOut(a)
+                              ? "blue"
+                              : !isPresent(a)
+                              ? "red"
                               : "gray"
                           }`}
                         >
-                          {a.status}
+                          {isCheckedOut(a) && (a.status === "AUTO-CHECKED-OUT" || a.status === "auto-checked-out") ? "Auto Checked-Out" : isCheckedOut(a) ? "Checked-Out" : isWorking(a) ? "Working" : a.status}
                         </span>
                       </td>
 

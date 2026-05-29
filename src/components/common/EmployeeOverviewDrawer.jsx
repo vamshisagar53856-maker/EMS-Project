@@ -11,6 +11,7 @@ import {
   limit,
 } from "firebase/firestore";
 import { db } from "../../firebase/config";
+import { isPresent } from "../../utils/attendanceStatus";
 
 // ── Lazy data hooks (subscribe only when userId is set) ─────
 
@@ -160,7 +161,7 @@ export default function EmployeeOverviewDrawer({ user, shifts, allUsers, onClose
   }, [currentAssignment, shifts]);
 
   const attStats = useMemo(() => {
-    const present = attendance.filter((a) => a.status === "present" || a.status === "checked-out").length;
+    const present = attendance.filter(isPresent).length;
     const late = attendance.filter((a) => a.isLate).length;
     const now = new Date();
     const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
@@ -421,7 +422,7 @@ export default function EmployeeOverviewDrawer({ user, shifts, allUsers, onClose
                       <div key={a.id} className="recent-att-row">
                         <span className="recent-att-date">{a.date}</span>
                         <span className={`status-pill status-pill--${
-                          a.status === "present" || a.status === "checked-out" ? "green" : "red"
+                          isPresent(a) ? "green" : "red"
                         }`} style={{ fontSize: "0.65rem" }}>
                           {a.status === "checked-out" ? "Done" : a.status}
                         </span>

@@ -24,6 +24,7 @@ import {
 } from "firebase/firestore";
 import { db } from "../firebase/config.js";
 import { getTodayStr } from "./useFirestore.js";
+import { isPresent, isWorking, isCheckedOut } from "../utils/attendanceStatus.js";
 
 // ────────────────────────────────────────────────────────────
 // HOLIDAY HOOKS
@@ -520,23 +521,28 @@ export function resolveEmployeeStatus(
   }
 
   // 4. Attendance check
-  if (att && (att.status === "present" || att.status === "on-break")) {
-    // Check if currently on a break
-    const activeBreak = (att.breaks || []).find((b) => !b.endTime);
-    if (activeBreak) {
-      const breakLabel =
-        activeBreak.breakType === "lunch"
-          ? "On Lunch Break"
-          : activeBreak.breakType === "tea1"
-            ? "On Tea Break 1"
-            : "On Tea Break 2";
-      return { status: "on_break", label: breakLabel, color: "amber" };
+  if (isPresent(att)) {
+    if (isWorking(att)) {
+      // Check if currently on a break
+      const activeBreak = (att.breaks || []).find((b) => !b.endTime);
+      if (activeBreak) {
+        const breakLabel =
+          activeBreak.breakType === "lunch"
+            ? "On Lunch Break"
+            : activeBreak.breakType === "tea1"
+              ? "On Tea Break 1"
+              : "On Tea Break 2";
+        return { status: "on_break", label: breakLabel, color: "amber" };
+      }
+      return { status: "active", label: "Working", color: "green" };
     }
-    return { status: "active", label: "Working", color: "green" };
-  }
 
-  if (att && att.status === "checked-out") {
-    return { status: "completed", label: "Completed", color: "blue" };
+    if (isCheckedOut(att)) {
+      if (att.status === "AUTO-CHECKED-OUT" || att.status === "auto-checked-out") {
+        return { status: "auto-checked-out", label: "Auto Checked-Out", color: "blue" };
+      }
+      return { status: "completed", label: "Checked-Out", color: "blue" };
+    }
   }
 
   // 5. Default → absent
