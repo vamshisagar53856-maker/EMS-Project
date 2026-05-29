@@ -14,6 +14,7 @@ import Layout from "../../components/common/Layout";
 import AttendanceCard from "../../components/attendance/AttendanceCard";
 import { getTodaysMeetings, formatTimeStr } from "../../utils/meetings";
 import { useUpcomingHolidays } from "../../hooks/useFirestoreExtensions";
+import { isPresent } from "../../utils/attendanceStatus";
 
 /** Returns today's date as "YYYY-MM-DD" in local time. */
 function getTodayStr() {
@@ -52,7 +53,7 @@ export default function AdminDashboard() {
   // ── Stats Calculation ───────────────────────
   const employees = users.filter((u) => u.isActive);
 
-  const present = attendance.filter((a) => a.status === "present" || a.status === "active" || a.status === "completed" || a.status === "on-break" || a.status === "checked-out");
+  const present = attendance.filter(isPresent);
 
   
 

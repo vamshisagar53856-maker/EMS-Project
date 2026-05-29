@@ -176,6 +176,9 @@ export default function AdminShifts() {
   const [assignMsg, setAssignMsg] = useState(""); // success feedback
   const [assignError, setAssignError] = useState(""); // error feedback
 
+  // Shift Report Modal
+  const [selectedShiftForModal, setSelectedShiftForModal] = useState(null);
+
   useEffect(() => {
     setLocalAssignments(assignments);
   }, [assignments]);
@@ -1251,7 +1254,13 @@ export default function AdminShifts() {
             ) : shifts.map((s) => {
               const typeInfo = SHIFT_TYPES.find((t) => t.value === s.type) || SHIFT_TYPES[3];
               return (
-                <div key={s.id} style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "var(--radius)", padding: "1rem" }}>
+                <div 
+                  key={s.id} 
+                  onClick={() => setSelectedShiftForModal(s.id)}
+                  style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "var(--radius)", padding: "1rem", cursor: "pointer", transition: "transform 0.2s" }}
+                  onMouseEnter={(e) => (e.currentTarget.style.transform = "translateY(-2px)")}
+                  onMouseLeave={(e) => (e.currentTarget.style.transform = "translateY(0)")}
+                >
                   <div style={{ fontWeight: 700 }}>{s.name}</div>
                   <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>{fmt12(s.startTime)} → {fmt12(s.endTime)}</div>
                   <div style={{ marginTop: "0.5rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
@@ -1336,6 +1345,63 @@ export default function AdminShifts() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {/* Shift Employees Modal */}
+          {selectedShiftForModal && (
+            <div className="modal-overlay" onClick={() => setSelectedShiftForModal(null)}>
+              <div className="modal-box" style={{ maxWidth: "800px" }} onClick={(e) => e.stopPropagation()}>
+                <div className="modal-header">
+                  <h2 className="modal-title">
+                    {shifts.find(s => s.id === selectedShiftForModal)?.name || "Shift"} Employees
+                  </h2>
+                  <button className="modal-close" onClick={() => setSelectedShiftForModal(null)}>✕</button>
+                </div>
+                <div className="modal-body" style={{ maxHeight: "60vh", overflowY: "auto", padding: "1rem" }}>
+                  {(() => {
+                    const employeesInShift = assignedUsersList.filter(u => approvedAssignmentMap[u.uid]?.shiftId === selectedShiftForModal);
+                    const shiftDetails = shifts.find(s => s.id === selectedShiftForModal);
+                    
+                    if (employeesInShift.length === 0) {
+                      return <div className="card-empty">No employees assigned to this shift.</div>;
+                    }
+                    return (
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>Employee</th>
+                            <th>ID</th>
+                            <th>Dept</th>
+                            <th>Role</th>
+                            <th>Type</th>
+                            <th>Timing</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {employeesInShift.map(u => (
+                            <tr key={u.uid}>
+                              <td>
+                                <div className="table-user-cell">
+                                  <div className="table-avatar">{u.displayName?.slice(0, 2).toUpperCase()}</div>
+                                  <div style={{ fontWeight: 600 }}>{u.displayName}</div>
+                                </div>
+                              </td>
+                              <td style={{ fontFamily: "var(--font-mono)", fontSize: "0.82rem" }}>{u.employeeId || "—"}</td>
+                              <td>{u.department || "—"}</td>
+                              <td><span className={`status-pill status-pill--${u.role === "admin" ? "purple" : u.role === "lead" ? "blue" : "green"}`}>{u.role}</span></td>
+                              <td>{u.employmentType || "—"}</td>
+                              <td style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
+                                {fmt12(shiftDetails?.startTime)} → {fmt12(shiftDetails?.endTime)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    );
+                  })()}
+                </div>
+              </div>
             </div>
           )}
         </>

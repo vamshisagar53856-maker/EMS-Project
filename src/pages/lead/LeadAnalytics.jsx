@@ -12,6 +12,7 @@ import {
   AttendanceTrendChart,
   TeamStatusSummary,
 } from "../../components/analytics/AnalyticsWidgets";
+import { isPresent } from "../../utils/attendanceStatus";
 
 function formatDateKey(date) {
   const yy = date.getFullYear();
@@ -67,7 +68,7 @@ export default function LeadAnalytics() {
     return weekDays.map((day) => {
       const dailyRecords = attendance.filter((item) => item.date === day.iso);
       const present = dailyRecords.filter(
-        (item) => item.mode !== "remote" && item.status === "present",
+        (item) => item.mode !== "remote" && isPresent(item),
       ).length;
       const remote = dailyRecords.filter((item) => item.mode === "remote").length;
       const leave = Math.max(
@@ -88,7 +89,7 @@ export default function LeadAnalytics() {
   const statusCounts = useMemo(() => {
     const todayRecords = attendance.filter((item) => item.date === todayIso);
     const present = todayRecords.filter(
-      (item) => item.mode !== "remote" && item.status === "present",
+      (item) => item.mode !== "remote" && isPresent(item),
     ).length;
     const remote = todayRecords.filter((item) => item.mode === "remote").length;
     const leave = Math.max(

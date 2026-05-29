@@ -8,6 +8,7 @@ import {
   useMyLeaveRequests,
 } from "../../hooks/useFirestore";
 import { EMPLOYEE_NAV } from "../../utils/navigation";
+import { isPresent } from "../../utils/attendanceStatus";
 import Layout from "../../components/common/Layout";
 import AttendanceCard from "../../components/attendance/AttendanceCard";
 import { isEmployeeVisible, formatTimeStr } from "../../utils/meetings";
@@ -45,7 +46,7 @@ export default function EmployeeDashboard() {
   const { data: monthAtt } = useMonthlyAttendance(uid, now.getFullYear(), now.getMonth() + 1);
 
   // ── Monthly stats ────────────────────────────────────────
-  const presentDays = monthAtt.filter(a => a.status === "present").length;
+  const presentDays = monthAtt.filter(isPresent).length;
   const workDays    = countWorkDays(now.getFullYear(), now.getMonth());
   const attendRate  = workDays > 0 ? Math.round((presentDays / workDays) * 100) : 0;
 

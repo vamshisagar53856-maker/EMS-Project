@@ -8,6 +8,7 @@ import Layout from "../../components/common/Layout";
 import AttendanceCard from "../../components/attendance/AttendanceCard";
 import { isEmployeeVisible, formatTimeStr } from "../../utils/meetings";
 import { useUpcomingHolidays } from "../../hooks/useFirestoreExtensions";
+import { isPresent } from "../../utils/attendanceStatus";
 
 function calcHours(from, to) {
   return (to - from) / 3_600_000;
@@ -85,7 +86,7 @@ function openPopup(title, data) {
           teamAtt.some(
             (a) =>
               a.userId === m.uid &&
-              a.status === "present",
+              isPresent(a),
           ),
         ),
       )
@@ -466,7 +467,7 @@ function openPopup(title, data) {
                       <div className="att-stat">
                         <span className="att-stat-label">Status</span>
                         <span
-                          className={`status-pill status-pill--${att?.status === "present" ? "green" : "gray"}`}
+                          className={`status-pill status-pill--${isPresent(att) ? "green" : "gray"}`}
                         >
                           {att ? att.status : "absent"}
                         </span>

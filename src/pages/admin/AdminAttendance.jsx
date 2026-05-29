@@ -23,9 +23,11 @@ import {
   useHolidays,
   useHolidaysInMonth,
   isHoliday,
-  useEmployeeStatuses,
   resolveEmployeeStatus,
+  useAllShiftAssignments,
+  useShifts,
 } from "../../hooks/useFirestoreExtensions";
+import { isPresent } from "../../utils/attendanceStatus";
 import { ADMIN_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 
@@ -89,8 +91,12 @@ export default function AdminAttendance() {
 
   // ── Tab 1: Today ─────────────────────────────────────────
   const { data: todayAtt, loading: aLoad } = useAllTodayAttendance();
+  const { data: assignments } = useAllShiftAssignments();
+  const { data: shifts } = useShifts();
+  
   const [filterDept, setFilterDept] = useState("all");
   const [filterStatus, setFilterStatus] = useState("all");
+  const [filterShift, setFilterShift] = useState("all");
 
   const todayStr = getTodayStr();
   const todayHoliday = isHoliday(todayStr, holidays);
@@ -99,6 +105,17 @@ export default function AdminAttendance() {
     () => [...new Set(users.map((u) => u.department))].filter(Boolean).sort(),
     [users],
   );
+
+  const employeeShiftMap = useMemo(() => {
+    const map = {};
+    if (!assignments || !shifts) return map;
+    const activeAssignments = assignments.filter(a => a.status === "APPROVED");
+    for (const a of activeAssignments) {
+      const shift = shifts.find(s => s.id === a.shiftId);
+      if (shift) map[a.userId] = shift;
+    }
+    return map;
+  }, [assignments, shifts]);
 
   // Build today rows using resolveEmployeeStatus (holiday + leave aware)
   const todayRows = useMemo(() => {
@@ -119,7 +136,7 @@ export default function AdminAttendance() {
       );
 
       return att
-        ? { ...att, _hasRecord: true, _resolved: resolved }
+        ? { ...att, _hasRecord: true, _resolved: resolved, _shift: employeeShiftMap[emp.uid] }
         : {
             userId: emp.uid,
             displayName: emp.displayName,
@@ -132,9 +149,10 @@ export default function AdminAttendance() {
             hoursWorked: 0,
             _hasRecord: false,
             _resolved: resolved,
+            _shift: employeeShiftMap[emp.uid]
           };
     });
-  }, [todayAtt, employees, allLeaves, todayHoliday, todayStr]);
+  }, [todayAtt, employees, allLeaves, todayHoliday, todayStr, employeeShiftMap]);
 
   const todayFiltered = useMemo(
     () =>
@@ -142,9 +160,27 @@ export default function AdminAttendance() {
         const d = filterDept === "all" || r.department === filterDept;
         const resolvedStatus = r._resolved?.status || r.status;
         const s = filterStatus === "all" || resolvedStatus === filterStatus;
-        return d && s;
+        
+        let shiftMatch = true;
+        if (filterShift !== "all") {
+          if (filterShift === "unassigned") {
+            shiftMatch = !r._shift;
+          } else {
+            if (!r._shift) {
+              shiftMatch = false;
+            } else {
+              const sName = (r._shift.name || "").toLowerCase();
+              const f = filterShift; // "morning", "afternoon", "night", "general"
+              shiftMatch = sName.includes(f) || 
+                           (f === "afternoon" && sName.includes("evening")) || 
+                           (f === "general" && sName.includes("custom")) ||
+                           (sName === f + " shift");
+            }
+          }
+        }
+        return d && s && shiftMatch;
       }),
-    [todayRows, filterDept, filterStatus],
+    [todayRows, filterDept, filterStatus, filterShift],
   );
 
   // Download today's CSV
@@ -262,8 +298,8 @@ function downloadTodayPDF() {
 
   const dateSummary = useMemo(
     () => ({
-      present: dateRows.filter((r) => r.status === "present").length,
-      absent: dateRows.filter((r) => r.status === "absent").length,
+      present: dateRows.filter(isPresent).length,
+      absent: dateRows.filter((r) => !isPresent(r)).length,
       wfh: dateRows.filter((r) => r.mode === "remote").length,
       late: dateRows.filter((r) => r.isLate).length,
     }),
@@ -315,7 +351,7 @@ function downloadTodayPDF() {
     const workDays = getWorkDaysInMonth(selYear, selMonth, holidayDates);
     return employees.map((emp) => {
       const records = monthAtt.filter((a) => a.userId === emp.uid);
-      const presentDays = records.filter((a) => a.status === "present").length;
+      const presentDays = records.filter(isPresent).length;
       const wfhDays = records.filter((a) => a.mode === "remote").length;
       const lateDays = records.filter((a) => a.isLate).length;
       const totalHours = records.reduce((s, a) => s + (a.hoursWorked || 0), 0);
@@ -499,40 +535,40 @@ function downloadTodayPDF() {
             <SummaryChip
               label="On Break"
               count={
-                todayRows.filter((r) => r._resolved?.status === "on_break").length
+                todayFiltered.filter((r) => r._resolved?.status === "on_break").length
               }
               color="blue"
             />
             <SummaryChip
               label="Active"
               count={
-                todayRows.filter((r) => r._resolved?.status === "active").length
+                todayFiltered.filter((r) => r._resolved?.status === "active").length
               }
               color="green"
             />
             <SummaryChip
               label="Absent"
               count={
-                todayRows.filter((r) => r._resolved?.status === "absent").length
+                todayFiltered.filter((r) => r._resolved?.status === "absent").length
               }
               color="red"
             />
             <SummaryChip
               label="On Leave"
               count={
-                todayRows.filter((r) => r._resolved?.status === "on_leave")
+                todayFiltered.filter((r) => r._resolved?.status === "on_leave")
                   .length
               }
               color="amber"
             />
             <SummaryChip
               label="Remote"
-              count={todayRows.filter((r) => r.mode === "remote").length}
+              count={todayFiltered.filter((r) => r.mode === "remote").length}
               color="blue"
             />
             <SummaryChip
               label="Late"
-              count={todayRows.filter((r) => r.isLate).length}
+              count={todayFiltered.filter((r) => r.isLate).length}
               color="amber"
             />
             {todayHoliday && (
@@ -605,6 +641,18 @@ function downloadTodayPDF() {
               <option value="on_leave">On Leave</option>
               <option value="holiday">Holiday</option>
               <option value="weekend">Weekend</option>
+            </select>
+            <select
+              className="filter-select"
+              value={filterShift}
+              onChange={(e) => setFilterShift(e.target.value)}
+            >
+              <option value="all">All Shifts</option>
+              <option value="morning">Morning Shift</option>
+              <option value="afternoon">Afternoon Shift</option>
+              <option value="night">Night Shift</option>
+              <option value="general">General Shift</option>
+              <option value="unassigned">Unassigned</option>
             </select>
             <div className="download-dropdown">
   <button

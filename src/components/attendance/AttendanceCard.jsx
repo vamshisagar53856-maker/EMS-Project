@@ -213,6 +213,7 @@ export default function AttendanceCard({ userId, userProfile }) {
   }, [todayAtt?.breaks]);
 
   // ── Live hours worked & Auto Checkout ────────────────────────────────────
+  const ENABLE_AUTO_CHECKOUT = false;
   const [liveHours, setLiveHours] = useState(0);
   useEffect(() => {
     if (todayAtt?.checkIn && !todayAtt?.checkOut) {
@@ -230,7 +231,11 @@ export default function AttendanceCard({ userId, userProfile }) {
         }
 
         if (now > shiftEnd) {
-          handleAutoCheckOut(shiftEnd);
+          if (ENABLE_AUTO_CHECKOUT) {
+            handleAutoCheckOut(shiftEnd);
+          } else {
+            setLiveHours(calcHours(checkInDate, now));
+          }
         } else {
           setLiveHours(calcHours(checkInDate, now));
         }
@@ -247,7 +252,11 @@ export default function AttendanceCard({ userId, userProfile }) {
       }
 
       if (now > shiftEnd) {
-        handleAutoCheckOut(shiftEnd);
+        if (ENABLE_AUTO_CHECKOUT) {
+          handleAutoCheckOut(shiftEnd);
+        } else {
+          setLiveHours(calcHours(checkInDate, now));
+        }
       } else {
         setLiveHours(calcHours(checkInDate, now));
       }
@@ -287,7 +296,7 @@ export default function AttendanceCard({ userId, userProfile }) {
         breaks: updatedBreaks,
         checkOut: nowTs,
         hoursWorked,
-        status: "auto-checked-out",
+        status: "AUTO-CHECKED-OUT",
         updatedAt: serverTimestamp(),
       });
     } catch (err) {

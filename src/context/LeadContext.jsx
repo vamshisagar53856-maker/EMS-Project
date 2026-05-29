@@ -15,6 +15,7 @@ import {
   useTeamTodayAttendance,
   getTodayStr,
 } from "../hooks/useFirestore";
+import { isPresent } from "../utils/attendanceStatus";
 
 const LeadContext = createContext(null);
 
@@ -73,7 +74,7 @@ export function LeadProvider({ children }) {
   const stats = useMemo(() => {
     const memberIdSet = new Set(memberIds);
     const teamAtt = attendanceData.data.filter((a) => memberIdSet.has(a.userId));
-    const presentDays = teamAtt.filter((a) => a.status === "present").length;
+    const presentDays = teamAtt.filter(isPresent).length;
     const attendRate =
       members.length > 0
         ? Math.round((presentDays / members.length) * 100)
