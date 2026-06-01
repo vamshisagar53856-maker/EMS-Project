@@ -58,45 +58,45 @@ const SHIFT_TYPE_ICON = {
     </svg>
   ),
   evening: (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    fill="none"
-    viewBox="0 0 24 24"
-    strokeWidth="1.5"
-    stroke="currentColor"
-    className="size-6"
-    style={{
-      width: "1rem",
-      height: "1rem",
-    }}
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M2.25 15a4.5 4.5 0 0 0 4.5 4.5H18a3.75 3.75 0 0 0 1.332-7.257 3 3 0 0 0-3.758-3.848 5.25 5.25 0 0 0-10.233 2.33A4.502 4.502 0 0 0 2.25 15Z"
-    />
-  </svg>
-),
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+      strokeWidth="1.5"
+      stroke="currentColor"
+      className="size-6"
+      style={{
+        width: "1rem",
+        height: "1rem",
+      }}
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M2.25 15a4.5 4.5 0 0 0 4.5 4.5H18a3.75 3.75 0 0 0 1.332-7.257 3 3 0 0 0-3.758-3.848 5.25 5.25 0 0 0-10.233 2.33A4.502 4.502 0 0 0 2.25 15Z"
+      />
+    </svg>
+  ),
   night: (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    fill="none"
-    viewBox="0 0 24 24"
-    strokeWidth="1.5"
-    stroke="currentColor"
-    className="size-6"
-    style={{
-      width: "1rem",
-      height: "1rem",
-    }}
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M21.752 15.002A9.72 9.72 0 0 1 18 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 0 0 3 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 0 0 9.002-5.998Z"
-    />
-  </svg>
-),
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+      strokeWidth="1.5"
+      stroke="currentColor"
+      className="size-6"
+      style={{
+        width: "1rem",
+        height: "1rem",
+      }}
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M21.752 15.002A9.72 9.72 0 0 1 18 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 0 0 3 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 0 0 9.002-5.998Z"
+      />
+    </svg>
+  ),
   custom: (
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -117,7 +117,7 @@ const SHIFT_TYPE_ICON = {
         d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
       />
     </svg>
-  )
+  ),
 };
 
 export default function AttendanceCard({ userId, userProfile }) {
@@ -187,8 +187,6 @@ export default function AttendanceCard({ userId, userProfile }) {
   const { data: isOnLeave } = useIsEmployeeOnLeave(userId);
   const { data: isHoliday } = useTodayHoliday();
 
-  // ── Weekend check ────────────────────────────────────────
-  const isWeekend = new Date().getDay() === 0 || new Date().getDay() === 6;
 
   // ── Break timer logic ────────────────────────────────────
   useEffect(() => {
@@ -220,7 +218,7 @@ export default function AttendanceCard({ userId, userProfile }) {
       const interval = setInterval(() => {
         const now = new Date();
         const checkInDate = todayAtt.checkIn.toDate();
-        
+
         // Calculate shiftEnd relative to checkInDate
         const [sh, sm] = shiftStartTime.split(":").map(Number);
         const [eh, em] = shiftEndTime.split(":").map(Number);
@@ -265,7 +263,13 @@ export default function AttendanceCard({ userId, userProfile }) {
     } else {
       setLiveHours(todayAtt?.hoursWorked || 0);
     }
-  }, [todayAtt?.checkIn, todayAtt?.checkOut, todayAtt?.hoursWorked, shiftStartTime, shiftEndTime]);
+  }, [
+    todayAtt?.checkIn,
+    todayAtt?.checkOut,
+    todayAtt?.hoursWorked,
+    shiftStartTime,
+    shiftEndTime,
+  ]);
 
   async function handleAutoCheckOut(shiftEnd) {
     if (checking || !todayAtt || todayAtt.checkOut) return;
@@ -328,10 +332,7 @@ export default function AttendanceCard({ userId, userProfile }) {
       setAttErr("Cannot check in: Today is a declared holiday.");
       return;
     }
-    if (isWeekend) {
-      setAttErr("Attendance is disabled on weekends.");
-      return;
-    }
+
     setChecking(true);
     try {
       await checkIn(userProfile, mode, shiftStartTime);
@@ -364,10 +365,7 @@ export default function AttendanceCard({ userId, userProfile }) {
       setAttErr("Account inactive.");
       return;
     }
-    if (isWeekend) {
-      setAttErr("Attendance is disabled on weekends.");
-      return;
-    }
+
     setBreakStarting(breakType);
     try {
       await startBreak(todayAtt.id, breakType);
@@ -384,10 +382,7 @@ export default function AttendanceCard({ userId, userProfile }) {
       setAttErr("Account inactive.");
       return;
     }
-    if (isWeekend) {
-      setAttErr("Attendance is disabled on weekends.");
-      return;
-    }
+
     try {
       await endBreak(todayAtt.id);
     } catch (err) {
@@ -418,19 +413,7 @@ export default function AttendanceCard({ userId, userProfile }) {
     );
   }
 
-  if (isWeekend) {
-    return (
-      <div className="dashboard-card attendance-widget">
-        <div className="card-header">
-          <h3 className="card-title">Today's Attendance</h3>
-          <span className="live-clock">{shiftStatus.currentTimeStr}</span>
-        </div>
-        <div className="attendance-disabled-banner">
-          Today is a weekend. Attendance is disabled.
-        </div>
-      </div>
-    );
-  }
+
 
   const activeBreak = todayAtt?.breaks?.find((b) => !b.endTime);
 
@@ -472,58 +455,58 @@ export default function AttendanceCard({ userId, userProfile }) {
         {!todayAtt && (
           <div className="mode-toggle">
             <button
-  className={`mode-btn ${mode === "office" ? "mode-btn--active" : ""}`}
-  onClick={() => setMode("office")}
->
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    fill="none"
-    viewBox="0 0 24 24"
-    strokeWidth="1.5"
-    stroke="currentColor"
-    className="size-6"
-    style={{
-      width: "1rem",
-      height: "1rem",
-      marginRight: "0.4rem",
-      verticalAlign: "middle",
-    }}
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M2.25 21h19.5m-18-18v18m10.5-18v18m6-13.5V21M6.75 6.75h.75m-.75 3h.75m-.75 3h.75m3-6h.75m-.75 3h.75m-.75 3h.75M6.75 21v-3.375c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21M3 3h12m-.75 4.5H21m-3.75 3.75h.008v.008h-.008v-.008Zm0 3h.008v.008h-.008v-.008Zm0 3h.008v.008h-.008v-.008Z"
-    />
-  </svg>
-  Office
-</button>
+              className={`mode-btn ${mode === "office" ? "mode-btn--active" : ""}`}
+              onClick={() => setMode("office")}
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                fill="none"
+                viewBox="0 0 24 24"
+                strokeWidth="1.5"
+                stroke="currentColor"
+                className="size-6"
+                style={{
+                  width: "1rem",
+                  height: "1rem",
+                  marginRight: "0.4rem",
+                  verticalAlign: "middle",
+                }}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M2.25 21h19.5m-18-18v18m10.5-18v18m6-13.5V21M6.75 6.75h.75m-.75 3h.75m-.75 3h.75m3-6h.75m-.75 3h.75m-.75 3h.75M6.75 21v-3.375c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21M3 3h12m-.75 4.5H21m-3.75 3.75h.008v.008h-.008v-.008Zm0 3h.008v.008h-.008v-.008Zm0 3h.008v.008h-.008v-.008Z"
+                />
+              </svg>
+              Office
+            </button>
 
-<button
-  className={`mode-btn ${mode === "remote" ? "mode-btn--active" : ""}`}
-  onClick={() => setMode("remote")}
->
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    fill="none"
-    viewBox="0 0 24 24"
-    strokeWidth="1.5"
-    stroke="currentColor"
-    className="size-6"
-    style={{
-      width: "1rem",
-      height: "1rem",
-      marginRight: "0.4rem",
-      verticalAlign: "middle",
-    }}
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="m2.25 12 8.954-8.955c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25"
-    />
-  </svg>
-  Remote
-</button>
+            <button
+              className={`mode-btn ${mode === "remote" ? "mode-btn--active" : ""}`}
+              onClick={() => setMode("remote")}
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                fill="none"
+                viewBox="0 0 24 24"
+                strokeWidth="1.5"
+                stroke="currentColor"
+                className="size-6"
+                style={{
+                  width: "1rem",
+                  height: "1rem",
+                  marginRight: "0.4rem",
+                  verticalAlign: "middle",
+                }}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="m2.25 12 8.954-8.955c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25"
+                />
+              </svg>
+              Remote
+            </button>
           </div>
         )}
 
@@ -626,92 +609,93 @@ export default function AttendanceCard({ userId, userProfile }) {
         {todayAtt && !todayAtt.checkOut && (
           <div className="break-section">
             <div className="break-grid">
-              {[{
-  key: "tea1",
-  label: (
-    <>
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="lucide lucide-coffee-icon lucide-coffee"
-        style={{
-          marginRight: "0.35rem",
-          verticalAlign: "middle",
-        }}
-      >
-        <path d="M10 2v2" />
-        <path d="M14 2v2" />
-        <path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1" />
-        <path d="M6 2v2" />
-      </svg>
-      Tea 1
-    </>
-  ),
-},
-{
-  key: "tea2",
-  label: (
-    <>
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="lucide lucide-coffee-icon lucide-coffee"
-        style={{
-          marginRight: "0.35rem",
-          verticalAlign: "middle",
-        }}
-      >
-        <path d="M10 2v2" />
-        <path d="M14 2v2" />
-        <path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1" />
-        <path d="M6 2v2" />
-      </svg>
-      Tea 2
-    </>
-  ),
-},
+              {[
                 {
-  key: "lunch",
-  label: (
-    <>
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="lucide lucide-utensils-icon lucide-utensils"
-        style={{
-          marginRight: "0.35rem",
-          verticalAlign: "middle",
-        }}
-      >
-        <path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2" />
-        <path d="M7 2v20" />
-        <path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7" />
-      </svg>
-      Lunch
-    </>
-  ),
-},
+                  key: "tea1",
+                  label: (
+                    <>
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="lucide lucide-coffee-icon lucide-coffee"
+                        style={{
+                          marginRight: "0.35rem",
+                          verticalAlign: "middle",
+                        }}
+                      >
+                        <path d="M10 2v2" />
+                        <path d="M14 2v2" />
+                        <path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1" />
+                        <path d="M6 2v2" />
+                      </svg>
+                      Tea 1
+                    </>
+                  ),
+                },
+                {
+                  key: "tea2",
+                  label: (
+                    <>
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="lucide lucide-coffee-icon lucide-coffee"
+                        style={{
+                          marginRight: "0.35rem",
+                          verticalAlign: "middle",
+                        }}
+                      >
+                        <path d="M10 2v2" />
+                        <path d="M14 2v2" />
+                        <path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1" />
+                        <path d="M6 2v2" />
+                      </svg>
+                      Tea 2
+                    </>
+                  ),
+                },
+                {
+                  key: "lunch",
+                  label: (
+                    <>
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="lucide lucide-utensils-icon lucide-utensils"
+                        style={{
+                          marginRight: "0.35rem",
+                          verticalAlign: "middle",
+                        }}
+                      >
+                        <path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2" />
+                        <path d="M7 2v20" />
+                        <path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7" />
+                      </svg>
+                      Lunch
+                    </>
+                  ),
+                },
               ].map(({ key, label }) => {
                 const alreadyUsed = (todayAtt?.breaks || []).some(
                   (b) => b.breakType === key && b.endTime,
@@ -722,8 +706,7 @@ export default function AttendanceCard({ userId, userProfile }) {
                   !!activeBreak ||
                   breakStarting === key ||
                   isOnLeave ||
-                  isHoliday ||
-                  isWeekend;
+                  isHoliday;
                 return (
                   <button
                     key={key}
@@ -775,7 +758,6 @@ export default function AttendanceCard({ userId, userProfile }) {
                 checking ||
                 isOnLeave ||
                 isHoliday ||
-                isWeekend ||
                 shiftLoading ||
                 (!isAdmin && !shiftStatus.isWithinWindow) ||
                 userProfile?.isActive === false
@@ -796,99 +778,92 @@ export default function AttendanceCard({ userId, userProfile }) {
                           : `Check in starts at ${fmt12(shiftStartTime)}`
               }
             >
-              {
-  checking
-    ? "Checking in…"
-    : shiftLoading
-      ? "Loading…"
-      : (
-        <>
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth="1.5"
-            stroke="currentColor"
-            className="size-6"
-            style={{
-              width: "1rem",
-              height: "1rem",
-              marginRight: "0.35rem",
-              verticalAlign: "middle",
-            }}
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M8.25 9V5.25A2.25 2.25 0 0 1 10.5 3h6a2.25 2.25 0 0 1 2.25 2.25v13.5A2.25 2.25 0 0 1 16.5 21h-6a2.25 2.25 0 0 1-2.25-2.25V15M12 9l3 3m0 0-3 3m3-3H2.25"
-            />
-          </svg>
-
-          Check In
-          {shiftName ? ` (${fmt12(shiftStartTime)})` : ""}
-        </>
-      )
-}
+              {checking ? (
+                "Checking in…"
+              ) : shiftLoading ? (
+                "Loading…"
+              ) : (
+                <>
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    strokeWidth="1.5"
+                    stroke="currentColor"
+                    className="size-6"
+                    style={{
+                      width: "1rem",
+                      height: "1rem",
+                      marginRight: "0.35rem",
+                      verticalAlign: "middle",
+                    }}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M8.25 9V5.25A2.25 2.25 0 0 1 10.5 3h6a2.25 2.25 0 0 1 2.25 2.25v13.5A2.25 2.25 0 0 1 16.5 21h-6a2.25 2.25 0 0 1-2.25-2.25V15M12 9l3 3m0 0-3 3m3-3H2.25"
+                    />
+                  </svg>
+                  Check In
+                  {shiftName ? ` (${fmt12(shiftStartTime)})` : ""}
+                </>
+              )}
             </button>
           ) : !todayAtt.checkOut ? (
             <button
               className="btn-checkout"
               onClick={handleCheckOut}
               disabled={
-                checking ||
-                !!activeBreak ||
-                (!isAdmin && !shiftStatus.isDuringShift) ||
-                userProfile?.isActive === false
+                checking || !!activeBreak || userProfile?.isActive === false
               }
               title={
                 userProfile?.isActive === false
                   ? "Account inactive"
                   : activeBreak
                     ? "End break first"
-                    : !isAdmin && !shiftStatus.isDuringShift
-                      ? "Available only during shift hours"
-                      : `Shift ends at ${fmt12(shiftEndTime)}`
+                    : "Check out from today\'s attendance"
               }
             >
               {
-  checking ? (
-    "Checking out…"
-  ) : (
-    <>
-      <span
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: "8px",
-          fontSize: "16px",
-          fontWeight: "600",
-        }}
-      >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          fill="none"
-          viewBox="0 0 24 24"
-          strokeWidth={1.8}
-          stroke="currentColor"
-          width="22"
-          height="22"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9"
-          />
-        </svg>
+                
+                checking ? (
+                  "Checking out…"
+                ) : (
+                  <>
+                    <span
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "8px",
+                        fontSize: "16px",
+                        fontWeight: "600",
+                      }}
+                    >
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        strokeWidth={1.8}
+                        stroke="currentColor"
+                        width="22"
+                        height="22"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9"
+                        />
+                      </svg>
 
-        <span>
-          Check Out
-          {shiftName ? ` (${fmt12(shiftEndTime)})` : ""}
-        </span>
-      </span>
-    </>
-  )
-}
+                      <span>
+                        Check Out
+                        {shiftName ? ` (${fmt12(shiftEndTime)})` : ""}
+                      </span>
+                    </span>
+                  </>
+                )
+              }
             </button>
           ) : (
             <div className="att-done">
