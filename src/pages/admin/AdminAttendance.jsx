@@ -31,7 +31,7 @@ import { isPresent } from "../../utils/attendanceStatus";
 import { ADMIN_NAV } from "../../utils/navigation";
 import Layout from "../../components/common/Layout";
 
-// ── Utility: CSV download ──────────────────────────────────
+// ──Utility: CSV download ──────────────────────────────────
 function downloadCSV(filename, headers, rows) {
   const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const body = [headers, ...rows].map((r) => r.map(esc).join(",")).join("\n");

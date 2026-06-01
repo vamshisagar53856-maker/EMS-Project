@@ -78,11 +78,6 @@ export function AttendanceProvider({ children }) {
       const today = getTodayStr();
       const now = Timestamp.now();
 
-      // Weekend check
-      const dayOfWeek = new Date().getDay();
-      if (dayOfWeek === 0 || dayOfWeek === 6) {
-        throw new Error("Attendance is disabled on weekends.");
-      }
 
       // Prevent double check-in
       const existing = todayAttendance.find(
@@ -162,11 +157,6 @@ export function AttendanceProvider({ children }) {
 
   const optimisticCheckOut = useCallback(
     async (attendanceId, checkInTimestamp) => {
-      // Weekend check
-      const dayOfWeek = new Date().getDay();
-      if (dayOfWeek === 0 || dayOfWeek === 6) {
-        throw new Error("Attendance is disabled on weekends.");
-      }
 
       const now = Timestamp.now();
       const msWorked = now.toDate() - checkInTimestamp.toDate();
@@ -217,11 +207,6 @@ export function AttendanceProvider({ children }) {
   );
 
   const optimisticStartBreak = useCallback(async (attendanceId, breakType) => {
-    // Weekend check
-    const dayOfWeek = new Date().getDay();
-    if (dayOfWeek === 0 || dayOfWeek === 6) {
-      throw new Error("Attendance is disabled on weekends.");
-    }
 
     const now = Timestamp.now();
     const breakRecord = {
@@ -272,11 +257,6 @@ export function AttendanceProvider({ children }) {
 
   const optimisticEndBreak = useCallback(
     async (attendanceId) => {
-      // Weekend check
-      const dayOfWeek = new Date().getDay();
-      if (dayOfWeek === 0 || dayOfWeek === 6) {
-        throw new Error("Attendance is disabled on weekends.");
-      }
 
       // Find the record and active break
       const record = todayAttendance.find((r) => r.id === attendanceId);
