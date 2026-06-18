@@ -617,6 +617,7 @@ export default function MyAttendance() {
                   type="date"
                   className="form-input"
                   value={customStart}
+                  max={new Date().toISOString().split("T")[0]}
                   onChange={(e) =>
                     setCustomStart(
                       e.target.value
@@ -628,6 +629,7 @@ export default function MyAttendance() {
                   type="date"
                   className="form-input"
                   value={customEnd}
+                     max={new Date().toISOString().split("T")[0]}
                   onChange={(e) =>
                     setCustomEnd(
                       e.target.value
