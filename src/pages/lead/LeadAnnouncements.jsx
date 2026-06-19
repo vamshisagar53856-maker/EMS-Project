@@ -43,6 +43,23 @@ export default function LeadAnnouncements() {
     e.preventDefault();
     setSaving(true);
     setMsg("");
+
+    const duplicateAnnouncement = announcements.find(
+  (a) =>
+    a.title?.trim().toLowerCase() ===
+      form.title.trim().toLowerCase() &&
+    a.message?.trim().toLowerCase() ===
+      form.message.trim().toLowerCase()
+);
+
+if (duplicateAnnouncement) {
+  setMsg("❌ Duplicate announcement already exists");
+  setSaving(false);
+  return;
+}
+
+
+
     try {
       const docRef = await addDoc(collection(db, "announcements"), {
         ...form,
