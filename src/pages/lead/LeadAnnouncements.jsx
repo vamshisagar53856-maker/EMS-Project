@@ -58,7 +58,16 @@ if (duplicateAnnouncement) {
   return;
 }
 
+const onlySpecialChars = /^[^a-zA-Z0-9]+$/;
 
+if (
+  onlySpecialChars.test(form.title.trim()) ||
+  onlySpecialChars.test(form.message.trim())
+) {
+  setMsg("❌ Title and Message cannot contain only special characters");
+  setSaving(false);
+  return;
+}
 
     try {
       const docRef = await addDoc(collection(db, "announcements"), {
