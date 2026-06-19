@@ -5,6 +5,7 @@
 //   - Meet link expires after meeting time
 
 import React, { useState, useMemo } from "react";
+import { getDocs, query, where } from "firebase/firestore";
 import { useAuth } from "../../context/AuthContext";
 import {
   calculateEndTime,
@@ -158,6 +159,22 @@ export default function LeadMeetings() {
       setMsg("❌ Select at least one day for custom recurrence.");
       return;
     }
+
+    const meetingsRef = collection(db, "meetings");
+
+const q = query(
+  meetingsRef,
+  where("title", "==", form.title),
+  where("date", "==", form.startDate),
+  where("time", "==", form.time)
+);
+
+const snapshot = await getDocs(q);
+
+if (!snapshot.empty) {
+  setMsg("❌ A meeting with the same title, date and time already exists.");
+  return;
+}
 
     setSaving(true);
     setMsg("");
@@ -475,12 +492,13 @@ export default function LeadMeetings() {
             </div>
 
             <div className="form-group">
-              <label>Meeting Link</label>
+              <label>Meeting Link *</label>
               <input
                 name="meetLink"
                 value={form.meetLink}
                 onChange={handleChange}
                 placeholder="https://meet.google.com/…"
+                required
               />
             </div>
 
@@ -500,13 +518,14 @@ export default function LeadMeetings() {
             </div>
 
             <div className="form-group">
-              <label>Agenda</label>
+              <label>Agenda *</label>
               <textarea
                 name="agenda"
                 value={form.agenda}
                 onChange={handleChange}
                 placeholder="Meeting agenda…"
                 rows={3}
+                required
               />
             </div>
 
