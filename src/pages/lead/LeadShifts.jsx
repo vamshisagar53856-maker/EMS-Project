@@ -171,6 +171,22 @@ export default function LeadShifts() {
       console.warn("[LeadShifts] No shift selected for", userId);
       return;
     }
+
+ const existingAssignment = localAssignments.find(
+    (a) =>
+      a.userId === userId &&
+      a.shiftId === shiftId &&
+      (a.status === "APPROVED" || a.status === "PENDING_ADMIN")
+  );
+
+  if (existingAssignment) {
+    alert("This shift is already assigned/requested for this employee.");
+    return;
+  }
+
+
+
+
     const shift = shifts.find((s) => s.id === shiftId);
     if (!shift) {
       console.warn("[LeadShifts] Shift not found for id", shiftId);
