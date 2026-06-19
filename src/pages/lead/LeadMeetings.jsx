@@ -260,6 +260,14 @@ if (!snapshot.empty) {
   async function handleEditSave() {
     setEditSaving(true);
     setEditMsg("");
+
+ if (editForm.endTime <= editForm.time) {
+    setEditMsg("❌ End time must be after start time.");
+    setEditSaving(false);
+    return;
+  }
+
+
     try {
       const durationMins = getDurationMins(editForm.time, editForm.endTime);
       await updateDoc(doc(db, "meetings", editItem.id), {
