@@ -69,6 +69,12 @@ if (
   return;
 }
 
+if (!form.title.trim() || !form.message.trim()) {
+  setMsg("❌ Title and Message cannot be empty or contain only spaces");
+  setSaving(false);
+  return;
+}
+
     try {
       const docRef = await addDoc(collection(db, "announcements"), {
         ...form,
