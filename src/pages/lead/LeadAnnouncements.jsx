@@ -75,6 +75,12 @@ if (!form.title.trim() || !form.message.trim()) {
   return;
 }
 
+if (form.title.length > 1000 || form.message.length > 1000) {
+  setMsg("❌ Title and Message cannot exceed 1000 characters");
+  setSaving(false);
+  return;
+}
+
     try {
       const docRef = await addDoc(collection(db, "announcements"), {
         ...form,
@@ -157,6 +163,7 @@ if (!form.title.trim() || !form.message.trim()) {
               <label>Title *</label>
               <input
                 value={form.title}
+               
                 onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
                 required
                 placeholder="Announcement title"
@@ -166,6 +173,7 @@ if (!form.title.trim() || !form.message.trim()) {
               <label>Message *</label>
               <textarea
                 value={form.message}
+               
                 onChange={(e) => setForm((p) => ({ ...p, message: e.target.value }))}
                 required
                 rows={4}
