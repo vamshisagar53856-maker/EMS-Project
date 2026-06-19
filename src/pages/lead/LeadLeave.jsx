@@ -80,6 +80,20 @@ export default function LeadLeave() {
 
     setSaving(true);
 
+    const duplicateLeave = myRequests.some(
+  (leave) =>
+    leave.fromDate === form.fromDate &&
+    leave.toDate === form.toDate &&
+    leave.status !== "rejected"
+);
+
+if (duplicateLeave) {
+  setMsg(
+    "❌ A leave request already exists for the selected date range."
+  );
+  return;
+}
+
     try {
       const handoverUser = users.find(
         (u) => u.uid === form.handoverTo
