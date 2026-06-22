@@ -72,9 +72,8 @@ export default function LeadLeave() {
       Math.floor((to - from) / (1000 * 60 * 60 * 24)) + 1;
 
     if (totalDays > leaveBalance) {
-      setMsg(
-        `❌ Not enough ${form.leaveType} leave balance. Available: ${leaveBalance} day(s).`
-      );
+      alert("A leave request already exists for the selected date range.");
+return;
       return;
     }
 
@@ -88,9 +87,8 @@ export default function LeadLeave() {
 );
 
 if (duplicateLeave) {
-  setMsg(
-    "❌ A leave request already exists for the selected date range."
-  );
+        alert("A leave request already exists for the selected date range.");
+
   return;
 }
 
