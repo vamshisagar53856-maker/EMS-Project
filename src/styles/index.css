@@ -2081,7 +2081,7 @@ textarea {
   margin-bottom: 0.4rem;
   color: var(--text-primary);
 }
-.login-form .form-group input {
+.login-form .form-group input:not([type="checkbox"]) {
   padding: 0.625rem 0.875rem;
   border: 1.5px solid var(--border);
   border-radius: var(--radius-sm);
@@ -2089,6 +2089,10 @@ textarea {
   font-size: 0.9rem;
   width: 100%;
   transition: border-color 0.15s;
+}
+input[type="checkbox"]{
+  width: auto !important;
+  margin: 0;
 }
 .login-form .form-group input:focus {
   border-color: var(--brand-accent);

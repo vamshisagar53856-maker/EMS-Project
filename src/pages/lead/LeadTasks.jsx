@@ -10,11 +10,12 @@ export default function LeadTasks() {
   const { userProfile } = useAuth();
   const leadId = userProfile?.uid;
   const { tasks, members, tasksLoading: tLoad } = useLeadData();
+  const [showMembers, setShowMembers] = useState(false);
 
   const [form, setForm] = useState({
     title: "",
     description: "",
-    assignedTo: "",
+    assignedTo: [],
     priority: "medium",
     deadline: "",
   });
@@ -33,13 +34,22 @@ export default function LeadTasks() {
     e.preventDefault();
     setSaving(true);
     setMsg("");
-    const assignee = members.find((m) => m.uid === form.assignedTo);
-    if (!assignee) {
+    const assignees = members.filter((m) =>
+  form.assignedTo.includes(m.uid)
+);
+
+if (assignees.length === 0) {
+  setMsg("❌ Select at least one team member.");
+  setSaving(false);
+  return;
+}
+    if (!assignees) {
       setMsg("❌ Select a team member.");
       setSaving(false);
       return;
     }
     try {
+      for (const assignee of assignees) {
       await createTask({
         title: form.title,
         description: form.description,
@@ -52,8 +62,9 @@ export default function LeadTasks() {
         priority: form.priority,
         deadline: form.deadline,
       });
+    }
       setMsg("✅ Task assigned!");
-      setForm({ title: "", description: "", assignedTo: "", priority: "medium", deadline: "" });
+      setForm({ title: "", description: "", assignedTo: [], priority: "medium", deadline: "" });
     } catch (err) {
       setMsg("❌ " + err.message);
     }
@@ -137,24 +148,79 @@ export default function LeadTasks() {
                 placeholder="Task title"
               />
             </div>
+
             <div className="form-group">
-              <label>Assign To *</label>
-              <select
-                name="assignedTo"
-                value={form.assignedTo}
-                onChange={handleChange}
-                required
-              >
-                <option value="">— Select team member —</option>
-                {members
-                  .filter((m) => m.isActive)
-                  .map((m) => (
-                    <option key={m.uid} value={m.uid}>
-                      {m.displayName}
-                    </option>
-                  ))}
-              </select>
-            </div>
+  <label>Assign To *</label>
+
+  <div
+    onClick={() => setShowMembers(!showMembers)}
+    style={{
+      border: "1px solid #ddd",
+      borderRadius: "8px",
+      padding: "10px",
+      cursor: "pointer",
+      background: "#fff",
+      
+    }}
+  >
+    ▼ Select Team Members
+  </div>
+
+  {showMembers && (
+    <div
+      style={{
+        border: "1px solid #ddd",
+        borderRadius: "8px",
+        padding: "10px",
+        marginTop: "5px",
+        display: "inline-block",
+      }}
+    >
+      {members
+        .filter((m) => m.isActive)
+        .map((m) => (
+          <div
+            key={m.uid}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "10px",
+              marginBottom: "8px",
+             
+            }}
+          >
+            <input
+              type="checkbox"
+               style={{
+      width: "16px",
+      height: "16px",
+      margin: 0,
+      flex: "none",
+    }}
+              checked={form.assignedTo.includes(m.uid)}
+              onChange={(e) => {
+                if (e.target.checked) {
+                  setForm((p) => ({
+                    ...p,
+                    assignedTo: [...p.assignedTo, m.uid],
+                  }));
+                } else {
+                  setForm((p) => ({
+                    ...p,
+                    assignedTo: p.assignedTo.filter(
+                      (id) => id !== m.uid
+                    ),
+                  }));
+                }
+              }}
+            />
+
+            <span style={{ margin: 0 }}>{m.displayName}</span>
+          </div>
+        ))}
+    </div>
+  )}
+</div>
             <div className="form-row">
               <div className="form-group">
                 <label>Priority</label>
