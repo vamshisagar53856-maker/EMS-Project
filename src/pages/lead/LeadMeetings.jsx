@@ -267,6 +267,8 @@ if (!snapshot.empty) {
     return;
   }
 
+  // Check for duplicate meeting with same title, date, and time
+
 
     try {
       const durationMins = getDurationMins(editForm.time, editForm.endTime);
